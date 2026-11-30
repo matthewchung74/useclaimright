@@ -45,6 +45,7 @@ const PLANS = {
   ],
   "E2-bill-only": [["series/t5-bill.pdf"]],
   "E4-wrong-doc-on-sbc-dropzone": [["series/t6-bill.pdf"]],
+  "E8-plan-offered-in-place": [["series/t2-bill.pdf"], ["fake-sbc.pdf"]],
   "E6-wrong-eob-paired": [
     // Unrelated documents, matching stems: an ED visit bill and a PT EOB. The
     // app pairs by filename, so this is what makes them pair at all.

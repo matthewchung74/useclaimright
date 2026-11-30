@@ -379,7 +379,7 @@ hovers red, not teal, as the plan requires.
 **Use case:** upload the SBC once; the app configures itself.
 **Data:** `fake-sbc.pdf` (Acme Silver PPO: deductible $1,500/$3,000, OOP $6,000/$12,000, period 2026-01-01→12-31, mental health 6/yr, rehab 20/yr, planted "$60 copay" rehab row).
 
-1. Click **Add plan** on the reminder line. ✓ The "**Add your plan**" screen opens, and its back link reads "**Not now — back to your audits**" (origin-aware). Drag `fake-sbc.pdf` onto the dropzone.
+1. Click **Add plan** on the reminder line. ✓ The "**Add your plan**" screen opens, and its **Not now** link reads "**Not now — back to your audits**" (origin-aware). Drag `fake-sbc.pdf` onto the dropzone.
 2. Review screen (single document, so **no tab strip renders at all**; the tab is labeled
    "**Plan**", not "Bill", when one does). ~~✓ Member name/ID chipped.~~
    **Corrected 2026-09-07:** the member name and ID render in the clear — redaction was removed
@@ -1018,10 +1018,10 @@ and therefore outside the Firestore snapshot.
 
 1. Sign in with a fresh account. ✓ **Bills & coverage**, not a plan screen; no `ucr-skip-onboarding` key in localStorage.
 2. **Start an audit.** ✓ Under step 2: "Your plan isn't added, so copays and your deductible aren't checked. **Add your plan →**"
-3. Stage `t2-bill.pdf`, click **Add your plan →**. ✓ Back link reads "Not now — back to your bill"; clicking it returns to upload with `t2-bill.pdf` still staged.
+3. Stage `t2-bill.pdf`, click **Add your plan →**. ✓ Its **Not now** link reads "Not now — back to your bill"; clicking it returns to upload with `t2-bill.pdf` still staged.
 4. **Add your plan →**, drop `fake-sbc.pdf`, then **Start over** on the review. ✓ Back on the plan screen, not the upload page; the bill is still staged.
 5. Drop `fake-sbc.pdf` again and confirm. ✓ Back on upload with the bill staged; the row reads "✓ Also checking against your plan: Acme Silver PPO · Change".
-6. **Change**, drop `fake-sbc.pdf`. ✓ "This plan is already on file." on the plan screen; the back link returns to the bill.
+6. **Change**, drop `fake-sbc.pdf`. ✓ "This plan is already on file." on the plan screen; its **Not now** link returns to the bill.
 7. Run the audit. ✓ No "Not checked against your plan" footer on the report.
 8. Reset account, run a bill-only audit. ✓ Footer: "Not checked against your plan's copays and deductible. **Add your plan →** future audits will be." The link opens the plan screen with "Not now — back to your audit", and back returns to the same report.
 
