@@ -585,6 +585,42 @@ test("app.js loads clean and binds every control it wires", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// "Start over" on a plan's review screen starts the PLAN over. It used to call
+// resetState(), which also wiped a bill staged on the upload page before the
+// plan screen was opened from there. Its replacement must still clear the
+// "Reviewing your plan document" banner, which otherwise sat on top of the next
+// report opened. Nothing here signs in: staging and the plan's review screen
+// are local (pages render in the browser; nothing is sent until confirm).
+// ---------------------------------------------------------------------------
+test("plan flow: Start over keeps the staged bill and clears the plan banner", async () => {
+  const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  try {
+    await p.goto(`${origin}/app`, { waitUntil: "networkidle" });
+    const visible = () => p.evaluate(() =>
+      [...document.querySelectorAll("main > section")].filter((s) => !s.hidden).map((s) => s.id)[0]);
+    await p.evaluate(() => { document.body.className = "authed"; document.getElementById("go-audit").click(); });
+    await p.setInputFiles("#bill-file", join(ROOT, "test-fixtures", "series", "t2-bill.pdf"));
+    await p.evaluate(() => document.getElementById("plan-status-link").click());
+    assert.equal(await visible(), "onboarding");
+    await p.setInputFiles("#sbc-file", join(ROOT, "test-fixtures", "fake-sbc.pdf"));
+    await p.waitForFunction(() => !document.getElementById("review").hidden, null, { timeout: 30000 });
+    await p.evaluate(() => document.getElementById("back-to-upload").click());
+    assert.equal(await visible(), "onboarding", "Start over in the plan flow returns to the plan screen");
+    const banners = await p.evaluate(() => ["batch-progress-review", "batch-progress-report"]
+      .map((id) => ({ id, hidden: document.getElementById(id).hidden, text: document.getElementById(id).textContent })));
+    for (const b of banners) {
+      assert.ok(b.hidden && !b.text, `#${b.id} still shows "${b.text}" after Start over`);
+    }
+    await p.evaluate(() => document.getElementById("skip-onboarding").click());
+    assert.equal(await visible(), "upload");
+    assert.match(await p.evaluate(() => document.getElementById("bill-list").textContent), /t2-bill\.pdf/,
+      "the bill staged before the plan screen opened is still staged");
+  } finally {
+    await p.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
 // The no-upload sample. It is the first thing a visitor sees work, so it has to
 // render — and it has to stay free. Both are asserted here because both are the
 // kind of thing that breaks silently: a fixture drifts from the schema and the

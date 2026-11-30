@@ -23,7 +23,7 @@ import { planYearStartMonthFrom, mergeSbcTrackers, deductibleTarget, oopTarget, 
 import { crossBillDuplicates, runningTotals, groupAuditsByProvider, splitJustAudited, billKeyOf } from "./crossbill.js";
 import { documentsRelated, wrongPatient } from "./eobmatch.js";
 import { personKey } from "./person.js";
-import { planBackLabel, planReturnSection, uploadPlanStatus } from "./planentry.js";
+import { planBackLabel, planReturnSection, uploadPlanStatus, noPlanFooter } from "./planentry.js";
 
 const $ = (id) => document.getElementById(id);
 let currentSection = "signin";
@@ -1170,7 +1170,9 @@ $("confirm-review").onclick = async () => {
 // would also clear a bill staged on the upload page before the plan was opened
 // from there — batchFiles survives everything else in the plan flow.
 $("back-to-upload").onclick = () => {
-  if (state.sbcFlow) return openOnboarding(planReturnTo);
+  // setBatchLabels too: resetState() was what cleared "Reviewing your plan
+  // document", and without it the banner sat on top of the next report opened.
+  if (state.sbcFlow) { setBatchLabels(null); return openOnboarding(planReturnTo); }
   resetState(); show("upload");
 };
 
@@ -1442,12 +1444,15 @@ function renderReport(data, { ocrLow, model, planApplied, planReason, pairUnrela
   if (planApplied === false && planReason) {
     note.hidden = false;
     const planYearEnd = planYearEndFrom(activePlan?.structured).end;
+    const footer = noPlanFooter(activePlan?.structured);
     note.innerHTML = planReason === "no_plan"
       // Telling someone with a plan on file to add one sends them to do a thing
       // they have already done, and costs a plan upload when they try.
-      ? activePlan?.structured
+      ? footer === "no_period"
         ? `Not checked against your plan — your plan document does not state a coverage period, so we cannot tell whether this bill falls inside it.`
-        : `Not checked against your plan's copays and deductible. <a href="#" id="plan-note-add">Add your plan →</a> future audits will be.`
+        : footer === "ran_before"
+          ? `Not checked against your plan — this audit ran before your plan was added. Future audits are checked against it.`
+          : `Not checked against your plan's copays and deductible. <a href="#" id="plan-note-add">Add your plan →</a> future audits will be.`
       : planReason === "out_of_period"
         ? `Not checked against your plan — this bill's service dates fall outside your plan year${planYearEnd ? ` (ended ${escapeHtml(planYearEnd)})` : ""}.`
         : `Not checked against your plan — no service dates could be read from this bill.`;
