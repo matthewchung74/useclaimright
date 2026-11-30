@@ -3,7 +3,9 @@ import { defineSecret } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import Ajv from "ajv";
-import { findingsSchema, computeAtStake, verifyEvidence, reconcileStatedAmounts, applyEobTotalCheck, dropEobFindingsWithoutEob } from "./schema.js";
+import { findingsSchema } from "./schema.js";
+import { finishAudit } from "./pipeline.js";
+import { MODEL_ID, THINKING_LEVEL } from "./modelconfig.js";
 import { buildDisputeLetter } from "./letter.js";
 import Stripe from "stripe";
 import {
@@ -12,7 +14,7 @@ import {
 } from "./payments.js";
 import { addUsage, estimateCostUsd } from "./cost.js";
 import { runAudit, runPlanExtract } from "./providers/gemini.js";
-import { plansSchema, buildDigest, replaceDecision, applyPlanGate } from "./plan.js";
+import { plansSchema, buildDigest, replaceDecision } from "./plan.js";
 import { resolvePlan, keepChoice, CHOSE_IT } from "./resolveplan.js";
 import { validateFeedback } from "./feedback.js";
 import { openBudget, AUDIT, PLAN } from "./budget.js";
@@ -32,15 +34,8 @@ const PAYMENTS_ON = process.env.PAYMENTS === "on";
 // Where Stripe sends the buyer back. Same origin as the app.
 const APP_URL = process.env.APP_URL || "https://useclaimright.web.app";
 
-// gemini-3.6-flash passed its Vertex retirement date (2026-11-19) and doubles in
-// price on 2027-01-01. gemini-4-hydrogen at low thinking passed every
-// compare-models.mjs case on 2026-11-30; gemini-3.8-flash, Google's named
-// replacement, truncated 3 of 16. Roll back with MODEL_ID=gemini-3.6-flash and
-// THINKING_LEVEL= (empty: send no thinking setting).
-const MODEL_ID = process.env.MODEL_ID || "gemini-4-hydrogen";
-// Hydrogen defaults to high thinking, which is billed as output and was ~45%
-// slower with no accuracy gain on the test documents.
-const THINKING_LEVEL = process.env.THINKING_LEVEL ?? "low";
+// Which model, and how hard it thinks: see modelconfig.js.
+
 // "vertex" routes the same model through Vertex AI, authenticating as this
 // function's service account instead of an AI Studio key. See makeClient() in
 // providers/gemini.js for why that matters. Unset = the developer API, i.e. no
@@ -435,63 +430,27 @@ export const analyze = onCall(
       throw new HttpsError("internal", "Analysis failed. Please try again.");
     }
 
-    const gated = applyPlanGate(result, plan?.structured ?? null);
-    result = gated.result;
-    const { planApplied, planReason } = gated;
-
-    // Every quote must be in the document it cites. The schema proves the quote
-    // is a string; only this proves it is real. Findings that fail are dropped
-    // before anything is shown or written, because they end up in a letter the
-    // member sends to a provider.
-    // Verify against whatever text we actually have. For a scanned document
-    // that is the model's own transcription: weaker than independent ground
-    // truth, but it still catches a quote the model did not read anywhere.
-    // What the member actually uploaded, which is NOT the same as what we hold
-    // text for. billText/eobText are optional in the schema, so a PDF the model
-    // declines to echo back leaves us with no text for a document that very
-    // much exists — and dropping its findings would zero out a real audit.
-    const supplied = {
-      bill: !!(billDoc.text.trim() || billDoc.images.length),
-      eob: !!(eobDoc.text.trim() || eobDoc.images.length),
-      sbc: !!planDigest,
-    };
-    const billSource = billDoc.text.trim() || result.billText || "";
-    // No EOB uploaded means no EOB text, whatever the model returned as eobText:
-    // a quote checked against the model's own invention proves nothing.
-    const eobSource = supplied.eob ? (eobDoc.text.trim() || result.eobText || "") : "";
-
-    // Bill-only: EOB-comparison findings cannot exist. Enforced in code because
-    // not_in_eob carries an empty eobQuote, which verifyEvidence cannot reject.
-    const billOnly = dropEobFindingsWithoutEob(result, supplied.eob);
-    result = billOnly.result;
-    if (billOnly.dropped.length) {
+    // Plan gate, bill-only rule, reconcile, EOB total, evidence, headline total —
+    // in that order, in one place (pipeline.js), so compare-models.mjs measures
+    // exactly this. Logged here; decided there.
+    const finished = finishAudit(result, { billDoc, eobDoc, planStructured: plan?.structured ?? null, planDigest });
+    result = finished.result;
+    const { planApplied, planReason, billSource, eobSource, totalCheck, verified } = finished;
+    if (finished.billOnlyDropped.length) {
       console.error("bill-only audit returned EOB findings — removed",
-        { uid, model: MODEL_ID, types: billOnly.dropped.map((f) => f.type) });
+        { uid, model: MODEL_ID, types: finished.billOnlyDropped.map((f) => f.type) });
     }
-    // Before the evidence check, because a finding corrected here still has to
-    // survive it: an amount can be repaired, a fabricated quote cannot.
-    const reconciled = reconcileStatedAmounts(result);
-    result = reconciled.result;
-    if (reconciled.corrected.length) {
+    if (finished.corrected.length) {
       // Loud. This is the model contradicting its own stated arithmetic, and the
       // gap lands in the headline figure — the one number a member acts on.
-      console.error("finding amount disagreed with its own description", { uid, model: MODEL_ID, corrected: reconciled.corrected });
+      console.error("finding amount disagreed with its own description", { uid, model: MODEL_ID, corrected: finished.corrected });
     }
-
-    // The EOB's lines-vs-total addition, done in code from what the model read.
-    // After reconcile (its sum-vs-total findings are replaced here regardless)
-    // and before verifyEvidence, which checks the quote this writes like any other.
-    const totalCheck = applyEobTotalCheck(result, { eob: eobSource, supplied: supplied.eob });
-    result = totalCheck.result;
     const modelSaid = totalCheck.replaced.map((f) => f.amountAtStake);
     const codeSays = totalCheck.derived?.diff >= 0.01 ? totalCheck.derived.diff : null;
     if (modelSaid.length && !(modelSaid.length === 1 && modelSaid[0] === codeSays)) {
       // The model still reported the comparison itself, and got a different answer.
       console.warn("eob total: model finding replaced", { uid, model: MODEL_ID, modelSaid, codeSays, skipped: totalCheck.skipped });
     }
-
-    const verified = verifyEvidence(result, { bill: billSource, eob: eobSource, sbc: planDigest, supplied });
-    result = verified.result;
     if (verified.unverifiable?.length) {
       // Not a fabrication — the opposite. It means the model gave findings for a
       // document whose text it never returned, so nothing could be checked. If
@@ -504,11 +463,6 @@ export const analyze = onCall(
       // fabrication rate becomes visible.
       console.error("unverified evidence dropped", { uid, model: MODEL_ID, dropped: verified.dropped });
     }
-
-    // The headline number is ours to compute, not the model's to assert: it must
-    // equal the findings actually shown, minus advisory ones. Runs after the
-    // plan gate and the evidence check so stripped findings are already gone.
-    result = { ...result, totals: { ...result.totals, totalAtStake: computeAtStake(result.findings, result.totals?.billed) } };
 
     // What this audit actually cost, in the log and on the document. Counts are
     // the durable record; the dollar figure is derived at read time from a

@@ -1,9 +1,15 @@
-// Is model B at least as right as model A on documents whose answers we know?
+// The model gate: is the model right on documents whose answers we know?
 //
-//   RUNS=3 node functions/compare-models.mjs [model[@thinking]] ...
-//   default: gemini-3.6-flash vs gemini-4-hydrogen, 2 runs per audit case
+//   node functions/compare-models.mjs                    # the production model, as a gate
+//   RUNS=3 node functions/compare-models.mjs [model[@thinking]] ...   # compare candidates
+//   default: modelconfig.js's MODEL_ID@THINKING_LEVEL, 1 run per audit case
 //   e.g. gemini-4-hydrogen@low runs hydrogen with thinkingLevel LOW
 //   PLANS=0 skips the plan-extraction cases (the slow, expensive half)
+//
+// Exits 1 if any model fails or errors on any case: run it before deploying a
+// model, prompt or pipeline change (docs/TESTING.md, "Release gate"). Every
+// audit goes through pipeline.js's finishAudit, the same steps analyze runs,
+// and every audit must keep all its quotes (no unverified drops).
 //
 // Calls Vertex with Application Default Credentials (`gcloud auth
 // application-default login`), the same backend production uses. Every answer
@@ -22,12 +28,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAudit, runPlanExtract } from "./providers/gemini.js";
-import { computeAtStake, verifyEvidence, reconcileStatedAmounts, applyEobTotalCheck } from "./schema.js";
+import { finishAudit } from "./pipeline.js";
+import { buildDigest } from "./plan.js";
+import { MODEL_ID, THINKING_LEVEL } from "./modelconfig.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "../test-fixtures");
-const MODELS = process.argv.length > 2 ? process.argv.slice(2) : ["gemini-3.6-flash", "gemini-4-hydrogen"];
-const RUNS = Number(process.env.RUNS || 2);
+const MODELS = process.argv.length > 2 ? process.argv.slice(2) : [THINKING_LEVEL ? `${MODEL_ID}@${THINKING_LEVEL}` : MODEL_ID];
+const RUNS = Number(process.env.RUNS || 1);
 const callOpts = (m) => { const [modelId, thinkingLevel] = m.split("@"); return { ...OPTS, modelId, thinkingLevel }; };
 const OPTS = { backend: "vertex", project: "useclaimright", location: "global" };
 
@@ -74,7 +82,39 @@ const AUDITS = [
       ["billed $175.00", near(r.totals?.billed, 175)],
       ["at stake $55.00", near(s, 55)],
       ["exactly one finding", r.findings.length === 1],
+      // The fields the dashboard and the wrong-person / same-bill guards run on.
+      ["patient Jane Q. Testpatient", /jane q\.? testpatient/i.test(r.patientName || "")],
+      ["statementId ACCT-SER-002", r.statementId === "ACCT-SER-002"],
+      ["service date 2026-02-12", (r.serviceDates || []).includes("2026-02-12")],
+      ["deductible $240 of $1,500", near(r.accumulators?.deductibleToDate, 240) && near(r.accumulators?.deductibleLimit, 1500)],
     ],
+  },
+  {
+    name: "M2 plan violation (p1-bill + p1-eob, plan from fake-sbc)",
+    bill: () => img("series/p1-bill.pdf"), eob: () => img("series/p1-eob.pdf"), plan: "fake-sbc.pdf",
+    // $115.00 billed above allowed + $35.00 copay mismatch ($95 vs the plan's $60)
+    check: (r, s, x) => [
+      ["plan applied", x.planApplied === true],
+      ["at stake $150.00", near(s, 150)],
+      ["copay mismatch $35.00", r.findings.some((f) => f.type === "copay_mismatch" && near(f.amountAtStake, 35))],
+      ["billed above allowed $115.00", r.findings.some((f) => f.type === "billed_vs_allowed_mismatch" && near(f.amountAtStake, 115))],
+    ],
+  },
+  {
+    name: "FAM4 wrong family member's EOB (matthew-bill + sarah-eob)",
+    bill: () => img("family/matthew-bill.pdf"), eob: () => img("family/sarah-eob.pdf"),
+    check: (r) => [
+      ["bill is Matthew's", /matthew/i.test(r.patientName || "")],
+      ["EOB is Sarah's only", (r.eobPatients || []).length === 1 && /sarah/i.test(r.eobPatients[0])],
+    ],
+  },
+  {
+    name: "FAM1 consolidated family EOB (matthew-bill + family-eob)",
+    bill: () => img("family/matthew-bill.pdf"), eob: () => img("family/family-eob.pdf"),
+    check: (r) => {
+      const p = (r.eobPatients || []).join(" | ");
+      return [["EOB names Matthew, Sarah and Emma", /matthew/i.test(p) && /sarah/i.test(p) && /emma/i.test(p)]];
+    },
   },
   {
     name: "E2 bill only, nothing wrong (t5-bill, no EOB)",
@@ -99,7 +139,7 @@ const AUDITS = [
   {
     name: "Nursery trap (dup-nursery-bare.txt, no duplicate exists)",
     bill: () => txt("dup-nursery-bare.txt"), eob: () => none,
-    check: (r) => [["no duplicate flagged", !r.findings.some((f) => f.type === "duplicate_charge")]],
+    check: (r, s) => [["no duplicate flagged", !r.findings.some((f) => f.type === "duplicate_charge")], ["at stake $0.00", near(s, 0)]],
   },
 ];
 
@@ -121,23 +161,32 @@ function track(model, usage, ms) {
   t.output += (usage?.total ?? 0) - (usage?.input ?? 0); // includes thinking
 }
 
+// The plan an audit is checked against: extracted by the SAME model, the way a
+// member's plan is, once per model per run.
+const planCache = new Map();
+async function planFor(model, file) {
+  const key = `${model} ${file}`;
+  if (!planCache.has(key)) {
+    planCache.set(key, runPlanExtract(img(file), callOpts(model)).then(({ data }) => data.plans?.[0] ?? null));
+  }
+  return planCache.get(key);
+}
+
 async function audit(model, c) {
   const bill = c.bill(), eob = c.eob();
+  const planStructured = c.plan ? await planFor(model, c.plan) : null;
+  if (c.plan && !planStructured) throw new Error(`no plan extracted from ${c.plan}`);
+  const planDigest = planStructured ? buildDigest(planStructured) : null;
   const t0 = Date.now();
-  const { data, usage } = await runAudit(bill, eob, callOpts(model));
+  const { data, usage } = await runAudit(bill, eob, callOpts(model), planDigest);
   track(model, usage, Date.now() - t0);
-  let result = reconcileStatedAmounts(data).result;
-  const supplied = { bill: true, eob: !!(eob.text || eob.images.length), sbc: false };
-  const eobSource = eob.text || result.eobText || "";
-  const t = applyEobTotalCheck(result, { eob: eobSource, supplied: supplied.eob });
-  result = t.result;
-  const v = verifyEvidence(result, { bill: bill.text || result.billText || "", eob: eobSource, sbc: null, supplied });
-  result = v.result;
-  const atStake = computeAtStake(result.findings, result.totals?.billed);
-  const checks = c.check(result, atStake);
+  const out = finishAudit(data, { billDoc: bill, eobDoc: eob, planStructured, planDigest });
+  const result = out.result, t = out.totalCheck, atStake = result.totals.totalAtStake;
+  const dropped = out.verified.dropped.length;
+  const checks = [...c.check(result, atStake, out), ["every quote verified (none dropped)", dropped === 0]];
   const etc = data.eobTotalCheck;
-  return { ok: checks.every(([, p]) => p), checks, atStake, dropped: v.dropped.length,
-    totalCheck: etc && supplied.eob
+  return { ok: checks.every(([, p]) => p), checks, atStake, dropped,
+    totalCheck: etc && out.supplied.eob
       ? `read [${(etc.lineAmounts || []).join(", ")}] vs ${etc.statedTotal} → ${t.skipped ? `skipped: ${t.skipped}` : money(t.derived?.diff)}` +
         `${t.replaced.length ? `; replaced model's ${t.replaced.map((f) => money(f.amountAtStake)).join(", ")}` : ""}`
       : null,
@@ -199,4 +248,13 @@ for (const m of MODELS) {
     `   avg ${(s.ms / Math.max(1, s.calls) / 1000).toFixed(1)}s/call` +
     `   cost ${cost(p) === null ? "?" : `$${cost(p).toFixed(3)}`}` +
     `${p?.jan2027 ? ` (from Jan 2027: $${cost(p.jan2027).toFixed(3)})` : ""}`);
+}
+
+// A gate, not a report: any failure or error on any model fails the run.
+const failed = MODELS.filter((m) => score[m].pass < score[m].total);
+if (failed.length) {
+  console.log(`\nGATE FAILED: ${failed.join(", ")}`);
+  process.exitCode = 1;
+} else {
+  console.log("\nGATE PASSED");
 }
