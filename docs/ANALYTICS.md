@@ -22,7 +22,7 @@ medical bill into a third-party analytics system.
 
 | Event | Fires when | Properties |
 |---|---|---|
-| `stage_viewed` | any screen transition (`show()`) | `stage`: signin \| onboarding \| bills \| upload \| review \| processing \| report |
+| `stage_viewed` | any screen transition (`show()`) | `stage`: signin \| onboarding \| bills \| upload \| review \| processing \| report; `origin` (onboarding only): upload \| report \| bills — where the plan screen was opened from |
 | `signed_in` | a sign-in succeeds | `method`: google \| password \| password_signup |
 | `session_authed` | every authenticated page load, from `onAuthStateChanged` | `fresh` (bool: account made in the last 2 min), `verified` (bool) |
 | `audit_requested` | "Prepare audit" clicked — **before** extraction, before any model call | `pairs`, `bill_only` (counts), `saved_eob`, `no_eob` (bool) |
@@ -34,7 +34,8 @@ medical bill into a third-party analytics system.
 | `dispute_email_generated` | the appeal letter is produced | `findings` (count) |
 | `limit_reached` | the daily cap dialog opens | `kind`: audits \| plans |
 | `error_shown` | **any** visible error (`setError()`) | `where` (element id), `reason` (enum below) |
-| `eob_saved`, `plan_added`, `tracker_warning_shown` | feature use | — |
+| `eob_saved`, `tracker_warning_shown` | feature use | — |
+| `plan_added` | a plan was extracted and saved | `origin`: upload \| report \| bills |
 | `tracker_created` | a plan limit starts being tracked | `source`: sbc \| remark \| manual |
 
 **Count arrivals with `session_authed`, not `signed_in`.** `signed_in` fires from the

@@ -23,20 +23,24 @@ import { planYearStartMonthFrom, mergeSbcTrackers, deductibleTarget, oopTarget, 
 import { crossBillDuplicates, runningTotals, groupAuditsByProvider, splitJustAudited, billKeyOf } from "./crossbill.js";
 import { documentsRelated, wrongPatient } from "./eobmatch.js";
 import { personKey } from "./person.js";
+import { planBackLabel, planReturnSection, uploadPlanStatus } from "./planentry.js";
 
 const $ = (id) => document.getElementById(id);
 let currentSection = "signin";
-const show = (id) => {
+const show = (id, params = {}) => {
   // Every screen transition goes through here, so this is the whole funnel in
   // one line. Defined above track(); both are module-level and only ever called
   // after evaluation, so the ordering is fine.
-  if (currentSection !== id) track("stage_viewed", { stage: id });
+  if (currentSection !== id) track("stage_viewed", { stage: id, ...params });
   currentSection = id;
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== id;
   // Feedback bubble lives on the calm screens only — never over a review or spinner.
   const fbVisible = id === "bills" || id === "upload" || id === "report";
   $("fb-bubble").hidden = !fbVisible;
   if (!fbVisible) $("fb-card").hidden = true;
+  // Rendered on every arrival so it is current after a round trip to the plan
+  // screen, which is the point of offering the plan from here.
+  if (id === "upload") renderUploadPlanStatus();
   window.scrollTo(0, 0);
 };
 
@@ -366,9 +370,6 @@ $("reset-account").onclick = async () => {
     }
     if (left.length) throw new Error(`${left.join(", ")} could not be deleted`);
 
-    // "Treat it like a fresh account" includes the onboarding gate: without
-    // this the skip flag survives the wipe and drops you on the audit page.
-    localStorage.removeItem("ucr-skip-onboarding");
     location.reload();
   } catch (e) {
     console.error(e);
@@ -481,12 +482,11 @@ async function enterApp(user) {
   // showing it mid-query would flash "no bills audited yet" at a user who
   // has plenty.
   await loadHistory();
-  // First-run gate: no plan on file and never skipped → one-time setup screen.
-  if (!activePlan && localStorage.getItem("ucr-skip-onboarding") !== user.uid) {
-    openOnboarding("signin");
-  } else {
-    show("bills");
-  }
+  // No first-run plan screen. It stood between a new member and the audit they
+  // came for, asking for a document most people do not have to hand. The plan
+  // is offered where its value shows instead: the upload page, the report and
+  // the bills page (planentry.js).
+  show("bills");
   // Returning from Stripe. Last, and only after history is loaded, because it
   // opens a specific audit and would otherwise be overridden by the routing
   // above.
@@ -555,19 +555,30 @@ onAuthStateChanged(auth, async (user) => {
   await enterApp(user);
 });
 
+// Where the plan screen was opened from: "upload" | "report" | "bills". Every
+// way out of the plan flow returns there (planReturnSection).
+let planReturnTo = "bills";
+
 function openOnboarding(origin) {
-  $("skip-onboarding").textContent = origin === "signin"
-    ? "Skip for now — audit a bill first"
-    : "Not now — back to your audits";
+  planReturnTo = origin;
+  $("skip-onboarding").textContent = planBackLabel(origin);
   setError("onboarding-error", "");
-  show("onboarding");
+  show("onboarding", { origin });
 }
 
 $("skip-onboarding").onclick = (e) => {
   e.preventDefault();
-  if (auth.currentUser) localStorage.setItem("ucr-skip-onboarding", auth.currentUser.uid);
-  show("bills");
+  show(planReturnSection(planReturnTo, "cancelled"));
 };
+
+function renderUploadPlanStatus() {
+  const st = uploadPlanStatus(activePlan?.structured, todayISO());
+  $("plan-status-text").textContent = st.text;
+  $("plan-status-link").textContent = st.linkText;
+  $("plan-status").classList.toggle("checking", st.checking);
+}
+
+$("plan-status-link").onclick = (e) => { e.preventDefault(); openOnboarding("upload"); };
 
 // The daily caps exist because the app is free and every audit is a real model
 // call we pay for. A one-line red error made that read as a malfunction, so the
@@ -1155,7 +1166,13 @@ $("confirm-review").onclick = async () => {
   }
 };
 
-$("back-to-upload").onclick = () => { resetState(); show("upload"); };
+// During a plan upload "Start over" means start the PLAN over. resetState()
+// would also clear a bill staged on the upload page before the plan was opened
+// from there — batchFiles survives everything else in the plan flow.
+$("back-to-upload").onclick = () => {
+  if (state.sbcFlow) return openOnboarding(planReturnTo);
+  resetState(); show("upload");
+};
 
 const startAudit = () => { resetState(); show("upload"); };
 $("go-audit").onclick = startAudit;
@@ -1434,6 +1451,8 @@ function renderReport(data, { ocrLow, model, planApplied, planReason, pairUnrela
       : planReason === "out_of_period"
         ? `Not checked against your plan — this bill's service dates fall outside your plan year${planYearEnd ? ` (ended ${escapeHtml(planYearEnd)})` : ""}.`
         : `Not checked against your plan — no service dates could be read from this bill.`;
+    const add = $("plan-note-add");
+    if (add) add.onclick = (e) => { e.preventDefault(); openOnboarding("report"); };
   } else { note.hidden = true; note.innerHTML = ""; }
 }
 
@@ -2276,14 +2295,15 @@ async function runSbcExtraction(force = false) {
       if (await confirmAction({ title: "Replace the plan on file with an older one?", body: msg, confirmLabel: "Replace anyway" })) {
         return runSbcExtraction(true);
       }
-      show("bills"); setBatchLabels(null); return;
+      show(planReturnSection(planReturnTo, "cancelled")); setBatchLabels(null); return;
     }
     await loadPlan();
     await applySbcConfiguration();
     setBatchLabels(null);
-    show("bills");
-    track("plan_added");
-    $("plan-card").scrollIntoView({ behavior: "smooth" });
+    const to = planReturnSection(planReturnTo, "added");
+    show(to);
+    track("plan_added", { origin: planReturnTo });
+    if (to === "bills") $("plan-card").scrollIntoView({ behavior: "smooth" });
   } catch (e) {
     console.error(e);
     showLimitIfPersonal(e, "plans");

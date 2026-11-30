@@ -22,7 +22,7 @@ drop into before that.
   **E1b is not optional and not movable:** it costs no audits, but it starts from E1's report and ends by clearing the files M1 needs gone, so it only works in that slot.
 - **Day 2 (edges):** M7, E2, E4, E6, E7, and the rate-limit check in Always-on.
 - **Day 3 (family, scans, real documents):** FAM1 (2 audits) → FAM2 (0, reads FAM1's) → FAM3 (0) → S1 (1 audit) → P1 (3 plan uploads) → G1 (0). Total **3 audits + 3 plan uploads**, so it fits comfortably and can be folded into Day 2 if Day 2 ran light. **A1 is not in this list** — it is tier 3, needs a person, and is optional; see "Who runs what" below.
-- Or use **☰ → Reset account** between passes: it clears data and returns you to onboarding, but **daily counters intentionally survive**, so it does not buy more audits.
+- Or use **☰ → Reset account** between passes: it clears data and returns you to **Bills & coverage**, but **daily counters intentionally survive**, so it does not buy more audits.
 
 ## Who runs what, and what "optional" means here
 
@@ -91,6 +91,7 @@ removed by hand before verify came back clean.
 
 | Plan | Last run | By | Result |
 |---|---|---|---|
+| E8 | 2026-11-29 | agent | ✓ **first run, on the local emulator** (fresh verified emulator account; real Vertex calls through the functions emulator). All eight steps held: fresh sign-in → Bills, no `ucr-skip-onboarding` key; upload status row "Your plan isn't added…"; with `t2-bill.pdf` staged, Add your plan → "Not now — back to your bill" → bill still staged; **Start over** on the plan's review returned to the plan screen with the bill kept; `fake-sbc.pdf` confirmed → back on upload, row "✓ Also checking against your plan: Acme Silver PPO · Change"; re-upload → "This plan is already on file." and back to the bill; bill-only audit with the plan → no plan footer; after Reset, bill-only audit → "Not checked against your plan's copays and deductible. Add your plan → future audits will be.", link → "Not now — back to your audit" → same report |
 | C4 | | | |
 | C5 | 2026-09-13 | agent | ✓ **first run, and it passes the assertion that matters.** A UB-04 claim form as the bill returned **$0.00 / $0.00 / $0.00 / $0.00**, an empty occurrence table, and "Not checked against your plan — **no service dates could be read from this bill**." It did **not** invent a patient responsibility, which a claim form has no field for. It also does not say "this is a claim form, not your bill" — safe, not helpful, and the obvious improvement. **Run as images:** `file_upload` in Claude in Chrome silently fails on both AcroForm claim PDFs (reports success, `#bill-file.files` stays empty, app.js never sees a file; `fake-bill.pdf` from the same click sequence stages fine). Flattened to PNG with `pdftoppm -r 150`, which is also the truer case — a member photographing the form they were handed |
 | C6 | 2026-09-13 | agent | ✓ **run end to end.** Removed the plan (E3) so the booklet extracted fresh. Review screen: "Your plan document is **135 pages**. We're sending the **24** that look like the benefits schedule — it covers **3 plans** (EPO Plan, PPO Plan, HDHP Plans)" — **exactly what `booklet.test.js` measures offline**, so the free test predicts production. Extraction returned all three plans (EPO no deductible, PPO $500/$1,500, HDHP $2,500/$5,000) and **pre-selected none**: "Your EOBs disagree about your plan — PPO and HDHP. Choose the one you are on. Until you say, bills are not checked against plan terms." `resolvePlan` refusing to guess, which is what it is for. Account restored, `ROUND TRIP: EXACT` |
@@ -256,8 +257,8 @@ from, which is the exact failure this tier exists to catch.
 **Use case:** a user who skips plan setup still gets the full bill-vs-EOB audit, and the report admits the plan check didn't run.
 **Data:** `fake-bill.pdf` + `fake-eob.pdf` (ED visit, planted errors).
 
-1. A fresh account lands on the **onboarding screen** first: "Set up your plan" card (560px, teal top rule), payoff pitch with mono `$60`/`$175` figures, SBC dropzone with 📄, "What's an SBC?" explainer, and a centered "**Skip for now — audit a bill first**" link. Click **Skip**.
-   ✓ The **Bills & coverage** page appears — this is home. The "**Audit a new bill**" card is the first thing on it, above "No bills audited yet…", so the primary action is never hidden behind the empty state. Scroll to "Your coverage": the **dashed one-line reminder** "No plan on file — add your Summary of Benefits · Add now" sits there (not a big card, not a gold banner).
+1. A fresh account lands on **Bills & coverage** — this is home; there is no plan screen in the way (the first-run gate was removed 2026-11-29).
+   ✓ The **Bills & coverage** page appears — this is home. The "**Audit a new bill**" card is the first thing on it, above "No bills audited yet…", so the primary action is never hidden behind the empty state. Scroll to "Your coverage": the **dashed one-line reminder** "No plan added — audits don't check copays or deductibles · Add plan" sits there (not a big card, not a gold banner).
 2. Click **Start an audit →**. ✓ The audit form appears; **the logo is the way back**. **Step 1 is "Add your bill"** — the document the user actually has — and **step 2 is "Add the letter from your insurance, if you have it"**, with the "What's an EOB…" explainer under it. *(Reordered 2026-08-16: the EOB used to be step 1, putting eight elements and an acronym in front of the bill.)* Drag `fake-bill.pdf` onto the bill zone, `fake-eob.pdf` onto the insurance-letter zone. ✓ One "✓ file ✕" row under each zone.
 3. Click **Prepare audit →**. ✓ Processing is quick — the pages are rendered locally, no model download. *(Was "the PDF's text layer is read directly" until 2026-08-29; PDFs are sent as page images and the browser reads no text layer.)*
 4. Review both tabs. ✓ Each tab shows the **rendered pages**, large, under "This is what we send".
@@ -378,9 +379,9 @@ hovers red, not teal, as the plan requires.
 **Use case:** upload the SBC once; the app configures itself.
 **Data:** `fake-sbc.pdf` (Acme Silver PPO: deductible $1,500/$3,000, OOP $6,000/$12,000, period 2026-01-01→12-31, mental health 6/yr, rehab 20/yr, planted "$60 copay" rehab row).
 
-1. Click **Add now** on the reminder line. ✓ The onboarding screen returns, and its skip link now reads "**Not now — back to your audits**" (origin-aware). Drag `fake-sbc.pdf` onto the dropzone.
+1. Click **Add plan** on the reminder line. ✓ The "**Add your plan**" screen opens, and its back link reads "**Not now — back to your audits**" (origin-aware). Drag `fake-sbc.pdf` onto the dropzone.
 2. Review screen (single document, so **no tab strip renders at all**; the tab is labeled
-   "**Plan (SBC)**", not "Bill", when one does). ~~✓ Member name/ID chipped.~~
+   "**Plan**", not "Bill", when one does). ~~✓ Member name/ID chipped.~~
    **Corrected 2026-09-07:** the member name and ID render in the clear — redaction was removed
    2026-08-23, which E1 step 4 already said. Click **Looks right — analyze**.
 3. Back on the bills page, under **Your coverage**:
@@ -704,7 +705,7 @@ $0.00, `worthDisputing` $0.00, zero findings, no EOB stored against the audit, a
 1. Click **Remove** on the plan line. ✓ Confirm dialog names the plan, **counts the limits that
    go with it** ("5 limits this plan set up will go with it"), and says limits you added
    yourself or accepted from an EOB stay.
-2. Confirm. ✓ The dashed "No plan on file — add your Summary of Benefits · Add now" reminder
+2. Confirm. ✓ The dashed "No plan added — audits don't check copays or deductibles · Add plan" reminder
    returns under **Your coverage**.
    ✓ **Changed 2026-08-28: trackers the SBC created are removed with it.** They used to
    survive, still labelled "from your plan (SBC)" with no SBC on file — limits the member never asked
@@ -744,11 +745,11 @@ storing bad data.
 **Cost:** 1 plan upload.
 
 ## E5 — Restore the plan (closes the loop)
-0. ✓ **Replace** on the plan line opens the same onboarding screen as **Add now** — "Set up
-   your plan", with a real dropzone and the origin-aware "Not now — back to your audits". It
+0. ✓ **Replace** on the plan line opens the same screen as **Add plan** — "Add your
+   plan", with a real dropzone and the origin-aware "Not now — back to your audits". It
    used to be a `<label>` wrapping a hidden file input, so it could only open the OS file
    dialog: no drag-and-drop, and the smallest target on the card.
-1. Upload `fake-sbc.pdf` again via **Add now** under "Your coverage". ✓ Full M1 checkpoints repeat (plan line, trackers update in place — no duplicates, `source:"sbc"` trackers refreshed).
+1. Upload `fake-sbc.pdf` again via **Add plan** under "Your coverage". ✓ Full M1 checkpoints repeat (plan line, trackers update in place — no duplicates, `source:"sbc"` trackers refreshed).
 
 **Verified on production 2026-08-25:** re-uploading `fake-sbc.pdf` through **Add now** restored
 "✓ Plan on file: Acme Silver PPO · 2026-01-01 → 2026-12-31". The origin-aware skip link read
@@ -961,7 +962,7 @@ tested with a real key press, or you will record a false failure.
 
 **Cost:** 0 audits (deletes only).
 
-## E7 — Reset account returns you to onboarding (destructive — snapshot first)
+## E7 — Reset account returns you to a fresh home page (destructive — snapshot first)
 
 **Verified on production 2026-08-25 — all three steps, and reversibly.** The confirmation is the
 app's own dialog: "Erase everything?" / "This deletes every audit, saved EOB, tracker and your
@@ -998,17 +999,31 @@ have not exercised is not a backup. Done that way here: round trip was byte-exac
 the account came back to 13 audits / 2 trackers / 6 EOBs / plan on file / "7 of 10 audits left",
 and the only manual step afterwards was re-setting `ucr-skip-onboarding`, which is browser-local
 and therefore outside the Firestore snapshot.
-**Use case:** "erase all my data" means a genuinely fresh account, including the first-run setup screen.
+**Use case:** "erase all my data" means a genuinely fresh account. *(Until 2026-11-29 that included a first-run "Set up your plan" screen and a `ucr-skip-onboarding` flag; both are gone, so the notes above that mention them are history.)*
 **Data:** none (destructive — run it last, or on a scratch account).
 
-1. With a plan on file and having previously clicked "Skip for now" at least once, open **☰ → Reset account — erase all my data** and confirm.
-   ✓ After the reload you land on "**Set up your plan**", not the audit page — the onboarding skip flag is cleared along with the Firestore data.
-   ✓ The skip link reads the first-visit wording ("Skip for now — audit a bill first").
+1. With a plan on file, open **☰ → Reset account — erase all my data** and confirm.
+   ✓ After the reload you land on **Bills & coverage**, with "No plan added — audits don't check copays or deductibles · Add plan" under "Your coverage".
    ✓ Audits, saved EOBs, trackers, and the plan are all gone; today's usage counters are intentionally NOT reset.
-2. Contrast with **E3 (Remove the plan)**: removing just the plan leaves you on the bills page with the dashed "No plan on file · Add now" reminder under "Your coverage" — deliberate, since removing a plan is a deliberate act, not a fresh start.
+2. Contrast with **E3 (Remove the plan)**: removing just the plan leaves you on the bills page with the dashed "No plan added · Add plan" reminder under "Your coverage" — deliberate, since removing a plan is a deliberate act, not a fresh start.
 3. ✓ Daily counters survive: immediately after a reset, the audit and plan-upload allowances are unchanged (reset is not a way to buy more audits).
 
 **Cost:** 0 audits.
+
+
+## E8 — The plan is offered where it matters (no first-run gate)
+
+**Use case:** a new member reaches their first audit without being asked for a plan document, and is offered the plan on the upload page and the report, coming back to where they were.
+**Data:** `series/t2-bill.pdf`, `fake-sbc.pdf`. **Cost:** 1 plan upload, 2 audits.
+
+1. Sign in with a fresh account. ✓ **Bills & coverage**, not a plan screen; no `ucr-skip-onboarding` key in localStorage.
+2. **Start an audit.** ✓ Under step 2: "Your plan isn't added, so copays and your deductible aren't checked. **Add your plan →**"
+3. Stage `t2-bill.pdf`, click **Add your plan →**. ✓ Back link reads "Not now — back to your bill"; clicking it returns to upload with `t2-bill.pdf` still staged.
+4. **Add your plan →**, drop `fake-sbc.pdf`, then **Start over** on the review. ✓ Back on the plan screen, not the upload page; the bill is still staged.
+5. Drop `fake-sbc.pdf` again and confirm. ✓ Back on upload with the bill staged; the row reads "✓ Also checking against your plan: Acme Silver PPO · Change".
+6. **Change**, drop `fake-sbc.pdf`. ✓ "This plan is already on file." on the plan screen; the back link returns to the bill.
+7. Run the audit. ✓ No "Not checked against your plan" footer on the report.
+8. Reset account, run a bill-only audit. ✓ Footer: "Not checked against your plan's copays and deductible. **Add your plan →** future audits will be." The link opens the plan screen with "Not now — back to your audit", and back returns to the same report.
 
 ## R2 — Home routing, the short "Worth disputing" label, and the pairing summary (step 1 needs a person)
 **Use case:** the bills list is the app's home, the found-money card says one thing, and the pairing summary names the EOB a run would actually use.
@@ -1087,7 +1102,7 @@ goes wrong and they are where the raw Firebase strings used to leak through.
    ✓ The toggle now reads "I already have an account", and "Forgot password?" is hidden —
    it makes no sense in sign-up mode.
 2. **Confirm the address.** ✓ A confirmation email arrives. Open its link, return to the tab,
-   click "I've confirmed it — continue". ✓ Lands on onboarding.
+   click "I've confirmed it — continue". ✓ Lands on **Bills & coverage**.
    ✓ Clicking it *before* opening the link says "Not confirmed yet. Open the link in the
    email, then try again." rather than letting you through.
    ✓ "Send it again" resends and shows "Sent — check your inbox, and your spam folder."
