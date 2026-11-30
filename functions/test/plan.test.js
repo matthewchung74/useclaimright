@@ -19,6 +19,7 @@ test("schema v3: a plan finding with sbcQuote validates; missing sbcQuote fails"
     serviceDates: ["2026-03-20"], provider: "Testville PT", payerRemarks: [],
     accumulators: { deductibleToDate: null, deductibleLimit: null, oopToDate: null, oopLimit: null, deductibleAppliedThisClaim: null },
     totals: { billed: 120, eobAllowed: 120, patientResponsibility: 120, totalAtStake: 60 },
+    eobTotalCheck: { lineAmounts: [], statedTotal: null, statedTotalQuote: "" },
     occurrenceTable: [{ code: "97110", description: "Therapeutic exercise", count: 1, unitCharges: [120], dates: ["2026-03-20"] }],
     findings: [{
       type: "copay_mismatch", lineRef: "97110",

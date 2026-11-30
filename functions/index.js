@@ -3,7 +3,7 @@ import { defineSecret } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import Ajv from "ajv";
-import { findingsSchema, computeAtStake, verifyEvidence, reconcileStatedAmounts } from "./schema.js";
+import { findingsSchema, computeAtStake, verifyEvidence, reconcileStatedAmounts, applyEobTotalCheck } from "./schema.js";
 import { buildDisputeLetter } from "./letter.js";
 import Stripe from "stripe";
 import {
@@ -458,6 +458,18 @@ export const analyze = onCall(
       console.error("finding amount disagreed with its own description", { uid, model: MODEL_ID, corrected: reconciled.corrected });
     }
 
+    // The EOB's lines-vs-total addition, done in code from what the model read.
+    // After reconcile (its sum-vs-total findings are replaced here regardless)
+    // and before verifyEvidence, which checks the quote this writes like any other.
+    const totalCheck = applyEobTotalCheck(result, { eob: eobSource, supplied: supplied.eob });
+    result = totalCheck.result;
+    const modelSaid = totalCheck.replaced.map((f) => f.amountAtStake);
+    const codeSays = totalCheck.derived?.diff >= 0.01 ? totalCheck.derived.diff : null;
+    if (modelSaid.length && !(modelSaid.length === 1 && modelSaid[0] === codeSays)) {
+      // The model still reported the comparison itself, and got a different answer.
+      console.warn("eob total: model finding replaced", { uid, model: MODEL_ID, modelSaid, codeSays, skipped: totalCheck.skipped });
+    }
+
     const verified = verifyEvidence(result, { bill: billSource, eob: eobSource, sbc: planDigest, supplied });
     result = verified.result;
     if (verified.unverifiable?.length) {
@@ -680,7 +692,7 @@ export const extractPlan = onCall(
       rows: (p?.costShares ?? []).length,
     }))));
     if (!usable.length) {
-      throw new HttpsError("invalid-argument", "This doesn't look like a Summary of Benefits.");
+      throw new HttpsError("invalid-argument", "This doesn't look like a Summary of Benefits or plan document.");
     }
 
     // Which one is theirs? The EOB is written by the insurer about the plan they

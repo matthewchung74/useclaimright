@@ -57,7 +57,7 @@ const MATRIX = [
   ["invalid-argument", "Those pages are too large. Try a lower-resolution scan.", "member"],
   ["invalid-argument", "Too many pages (", "member"],
   ["invalid-argument", "Too many pages; the limit is", "member"],
-  ["invalid-argument", "This doesn't look like a Summary of Benefits.", "member"],
+  ["invalid-argument", "This doesn't look like a Summary of Benefits or plan document.", "member"],
   ["invalid-argument", "That is not one of the plans in your document.", "member"],
   // Malformed requests and schema errors: our bugs, not their reading.
   ["invalid-argument", "Which audit?", "generic"],

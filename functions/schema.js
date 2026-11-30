@@ -274,12 +274,116 @@ export function verifyEvidence(result, sources) {
   };
 }
 
+// The EOB's own addition, done here rather than by the model.
+//
+// The check itself is simple: add the per-line "your responsibility" amounts and
+// compare the sum with the total the EOB says the patient owes. The model used
+// to do it and report the result as a cost_share_error, and it went wrong in two
+// different ways. On 2026-09-08 it wrote the subtraction correctly and put a
+// different number in amountAtStake (statedDifference catches that one). On
+// 2026-11-29 gemini-4-hydrogen reported $673.40 on fake-eob.pdf instead of
+// $18.00 — the "Plan paid" total on the same row. Its arithmetic was fine; it
+// had read the wrong column, which no arithmetic check can see.
+//
+// So the model now returns only what it read (eobTotalCheck), and this function
+// decides. Each input has to hold up before any finding is written:
+//   - every line amount is printed on the EOB, matched as a whole amount
+//   - the stated total is in the line the model quoted, and that line is on the EOB
+//   - the stated total equals totals.patientResponsibility, which the model
+//     extracted separately. A total read from the Allowed or Plan-paid column
+//     is printed on the EOB too, so only this cross-check catches it.
+// Anything that fails produces no finding, and the model's own sum-vs-total
+// findings are removed either way, so a wrong one cannot survive by default.
+//
+// Only a stated total ABOVE the lines is reported: that is money the member is
+// being asked for that the EOB's own lines do not support. A total below them
+// is an error too, but not one that costs the member anything.
+const amountRe = (n) => {
+  const fixed = n.toFixed(2).replace(".", "\\.");
+  // Whole amounts only — 8.24 must not match inside 18.24 — and an integer
+  // amount may be printed without cents.
+  const body = Number.isInteger(n) ? `${n}(?:\\.00)?` : fixed;
+  return new RegExp(`(^|[^\\d.])${body}(?![\\d]|\\.\\d)`);
+};
+const printed = (n, normalizedDoc) => amountRe(n).test(normalizedDoc);
+const usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function deriveEobTotal(result, sources) {
+  if (!sources?.supplied) return { skipped: "no_eob" };
+  const check = result?.eobTotalCheck;
+  if (!check) return { skipped: "not_extracted" };
+  const lines = (check.lineAmounts || []).filter((n) => typeof n === "number" && Number.isFinite(n));
+  const stated = check.statedTotal;
+  if (!lines.length || typeof stated !== "number") return { skipped: "not_printed" };
+
+  const doc = normalizeForMatch(sources.eob);
+  // An EOB we hold no text for is added up unchecked: cannot check is not a
+  // failed check (same rule as verifyEvidence).
+  if (doc) {
+    if (!lines.every((n) => printed(n, doc))) return { skipped: "line_amount_not_on_eob" };
+    const quote = normalizeForMatch(check.statedTotalQuote);
+    if (!quote || !printed(stated, quote)) return { skipped: "stated_total_not_in_quote" };
+    if (!quoteIsSupported(quote, doc)) return { skipped: "quote_not_on_eob" };
+  }
+  const owed = result?.totals?.patientResponsibility;
+  if (typeof owed === "number" && owed > 0 && Math.abs(owed - stated) > 0.005) {
+    return { skipped: "stated_total_not_patient_responsibility" };
+  }
+
+  const sum = round2(lines.reduce((a, b) => a + b, 0));
+  const diff = round2(stated - sum);
+  if (diff < 0.01) return { skipped: null, sum, stated, diff, finding: null };
+  return {
+    skipped: null, sum, stated, diff,
+    finding: {
+      type: "cost_share_error",
+      lineRef: "EOB total",
+      description: `The EOB's per-line patient responsibility amounts add up to ${usd(sum)} ` +
+        `(${lines.map(usd).join(" + ")}), but the EOB states a total of ${usd(stated)}, ` +
+        `${usd(diff)} more than its own lines.`,
+      amountAtStake: diff,
+      confidence: "high",
+      evidence: { billQuote: "", eobQuote: check.statedTotalQuote, sbcQuote: "" },
+    },
+  };
+}
+
+// Which of the model's own findings are the sum-vs-total comparison? Ones that
+// spell out an addition, or that cite the stated total. Any other cost_share_error
+// — a coinsurance percentage applied to the wrong base on one line — stays.
+function isSumVsTotal(f, stated) {
+  if (f?.type !== "cost_share_error") return false;
+  if (statedDifference(f.description) !== null) return true;
+  if (typeof stated !== "number") return false;
+  return printed(stated, normalizeForMatch(`${f.description} ${f.evidence?.eobQuote ?? ""}`));
+}
+
+// sources: { eob, supplied } — the EOB text we hold, and whether one was uploaded.
+// Returns { result, replaced, skipped, derived }: `replaced` is the model's own
+// findings that were removed, `skipped` why no finding was written (null when
+// the check ran), `derived` the arithmetic, for the log.
+export function applyEobTotalCheck(result, sources) {
+  const d = deriveEobTotal(result, sources);
+  const findings = result?.findings || [];
+  const replaced = findings.filter((f) => isSumVsTotal(f, result?.eobTotalCheck?.statedTotal));
+  const kept = findings.filter((f) => !replaced.includes(f));
+  const next = d.finding ? [...kept, d.finding] : kept;
+  const derived = d.sum === undefined ? null : { sum: d.sum, stated: d.stated, diff: d.diff };
+  if (!replaced.length && !d.finding) return { result, replaced, skipped: d.skipped, derived };
+  return {
+    result: { ...result, findings: next, totals: { ...result.totals, totalAtStake: computeAtStake(next, result.totals?.billed) } },
+    replaced,
+    skipped: d.skipped,
+    derived,
+  };
+}
+
 const nullableNumber = { type: ["number", "null"] };
 
 export const findingsSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["findings", "totals", "occurrenceTable", "serviceDates", "provider", "payerRemarks", "accumulators"],
+  required: ["findings", "totals", "occurrenceTable", "serviceDates", "provider", "payerRemarks", "accumulators", "eobTotalCheck"],
   properties: {
     // Present only when the documents arrived as images: the model's own
     // transcription. Evidence quotes are verified against it, and it stands in
@@ -330,6 +434,19 @@ export const findingsSchema = {
         oopToDate: nullableNumber,
         oopLimit: nullableNumber,
         deductibleAppliedThisClaim: nullableNumber,
+      },
+    },
+    // The inputs to the EOB's own addition — never the verdict. Code adds the
+    // lines and writes the cost_share_error (applyEobTotalCheck). [] / null / ""
+    // when the EOB does not print them, or when there is no EOB.
+    eobTotalCheck: {
+      type: "object",
+      additionalProperties: false,
+      required: ["lineAmounts", "statedTotal", "statedTotalQuote"],
+      properties: {
+        lineAmounts: { type: "array", items: { type: "number" } },
+        statedTotal: nullableNumber,
+        statedTotalQuote: { type: "string" },
       },
     },
     findings: {

@@ -21,14 +21,18 @@ Your job, in order:
    each unit charge observed.
 2. Cross-check the bill against the EOB: billed vs allowed amounts, patient responsibility,
    services on the bill missing from the EOB, cost-sharing arithmetic.
-   As part of this, ADD UP the EOB's own per-line patient-responsibility amounts and compare
-   that sum against the single total the EOB states the patient owes. When the two disagree,
-   the insurer's own arithmetic is wrong: report cost_share_error with amountAtStake set to the
-   difference, and quote both the line amounts and the stated total as evidence. This is money
-   the member may not owe no matter what the provider billed, so it is a finding in its own
-   right rather than something to fold into billed_vs_allowed_mismatch. Only report it when
-   BOTH the per-line amounts and the stated total are actually printed on the EOB — never infer
-   or reconstruct either figure.
+   As part of this, fill eobTotalCheck with what the EOB prints — copy the figures, do not
+   add them up; the sum is computed from these fields, not by you:
+   - lineAmounts: the per-line PATIENT RESPONSIBILITY amounts ("your responsibility", "you
+     owe", "member responsibility" — what the patient owes on each claim line). NOT the
+     billed, allowed, or plan-paid columns.
+   - statedTotal: the single total the EOB says the PATIENT owes for those same lines. NOT
+     the total billed, allowed, or paid by the plan.
+   - statedTotalQuote: the printed line that statedTotal appears on, verbatim.
+   On a consolidated EOB, use the claim that matches this bill. Use [] / null / "" for
+   anything not actually printed — never infer or reconstruct a figure.
+   Do NOT report a finding for whether those lines add up to the stated total; that finding
+   is written from eobTotalCheck.
 3. Report findings using ONLY these types:
    - duplicate_charge: the same service billed more times than plausibly performed.
      A missing date of service is NOT evidence of duplication — many statements print
@@ -39,7 +43,8 @@ Your job, in order:
    - wrong_code: code and description clearly inconsistent
    - billed_vs_allowed_mismatch: patient billed above the EOB allowed/member-responsibility amount
    - not_in_eob: a billed service absent from the EOB
-   - cost_share_error: deductible/copay/coinsurance math on the EOB does not add up
+   - cost_share_error: deductible/copay/coinsurance math on an EOB line does not add up
+     (e.g. a coinsurance percentage applied to the wrong amount) — not the lines-vs-total sum
    - charity_care_eligible: signals the provider is a nonprofit hospital (501r financial assistance may apply)
 
 Also extract, verbatim from the documents (NEVER inferred or guessed):
@@ -72,8 +77,9 @@ Hard rules:
 const BILL_ONLY_NOTE = `NOTE: No EOB was provided for this audit. Audit the BILL ALONE:
 duplicate charges, unbundling, and code/description mismatches only. Do NOT invent
 any EOB comparison — every eobQuote must be an empty string, finding types
-billed_vs_allowed_mismatch / not_in_eob / cost_share_error must not appear, and set
-totals.eobAllowed and totals.patientResponsibility to 0.`;
+billed_vs_allowed_mismatch / not_in_eob / cost_share_error must not appear, set
+totals.eobAllowed and totals.patientResponsibility to 0, and set eobTotalCheck to
+{ "lineAmounts": [], "statedTotal": null, "statedTotalQuote": "" }.`;
 
 // Output is billed at five times input, and nothing bounded it. A transcription
 // plus findings runs ~2k tokens; this is generous room above that, and a hard
