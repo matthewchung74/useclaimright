@@ -38,3 +38,8 @@ test("every priced model has both rates", () => {
     assert.equal(typeof rate.output, "number", `${model} output`);
   }
 });
+
+test("gemini-4-hydrogen is priced (Vertex global, read 2026-11-30)", () => {
+  const usd = estimateCostUsd({ input: 2600, output: 1000 }, "gemini-4-hydrogen");
+  assert.equal(Number(usd.toFixed(6)), 0.0114); // 2600*1.50/1e6 + 1000*7.50/1e6
+});

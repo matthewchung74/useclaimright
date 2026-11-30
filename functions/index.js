@@ -32,7 +32,15 @@ const PAYMENTS_ON = process.env.PAYMENTS === "on";
 // Where Stripe sends the buyer back. Same origin as the app.
 const APP_URL = process.env.APP_URL || "https://useclaimright.web.app";
 
-const MODEL_ID = process.env.MODEL_ID || "gemini-3.6-flash";
+// gemini-3.6-flash passed its Vertex retirement date (2026-11-19) and doubles in
+// price on 2027-01-01. gemini-4-hydrogen at low thinking passed every
+// compare-models.mjs case on 2026-11-30; gemini-3.8-flash, Google's named
+// replacement, truncated 3 of 16. Roll back with MODEL_ID=gemini-3.6-flash and
+// THINKING_LEVEL= (empty: send no thinking setting).
+const MODEL_ID = process.env.MODEL_ID || "gemini-4-hydrogen";
+// Hydrogen defaults to high thinking, which is billed as output and was ~45%
+// slower with no accuracy gain on the test documents.
+const THINKING_LEVEL = process.env.THINKING_LEVEL ?? "low";
 // "vertex" routes the same model through Vertex AI, authenticating as this
 // function's service account instead of an AI Studio key. See makeClient() in
 // providers/gemini.js for why that matters. Unset = the developer API, i.e. no
@@ -377,6 +385,7 @@ export const analyze = onCall(
 
     const opts = {
       modelId: MODEL_ID,
+      thinkingLevel: THINKING_LEVEL,
       // Vertex needs no key; reading the secret anyway keeps one code path and
       // lets a rollback to the developer API be an env flip with no deploy.
       apiKey: GEMINI_API_KEY.value(),
@@ -494,7 +503,7 @@ export const analyze = onCall(
     // the durable record; the dollar figure is derived at read time from a
     // price list that changes.
     const costUsd = estimateCostUsd(usage, MODEL_ID);
-    console.log("audit usage", { uid, model: MODEL_ID, ...usage, costUsd });
+    console.log("audit usage", { uid, model: MODEL_ID, thinking: THINKING_LEVEL, ...usage, costUsd });
 
     // Firestore caps a document at 1,048,576 bytes. Both documents plus the
     // findings live in one, and this write happens AFTER the model is billed —
@@ -630,6 +639,7 @@ export const extractPlan = onCall(
 
     const opts = {
       modelId: MODEL_ID,
+      thinkingLevel: THINKING_LEVEL,
       // Vertex needs no key; reading the secret anyway keeps one code path and
       // lets a rollback to the developer API be an env flip with no deploy.
       apiKey: GEMINI_API_KEY.value(),
@@ -662,7 +672,7 @@ export const extractPlan = onCall(
           throw new HttpsError("internal", "Plan extraction produced invalid output. Please try again.");
         }
       }
-      console.log("plan usage", { uid, model: MODEL_ID, ...planUsage, costUsd: estimateCostUsd(planUsage, MODEL_ID) });
+      console.log("plan usage", { uid, model: MODEL_ID, thinking: THINKING_LEVEL, ...planUsage, costUsd: estimateCostUsd(planUsage, MODEL_ID) });
     } catch (err) {
       await budget.refund();
       if (err instanceof HttpsError) throw err;

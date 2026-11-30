@@ -114,11 +114,14 @@ function assertComplete(response) {
 
 // Token counts as the API reports them. Null rather than 0 when absent, so a
 // provider that reports nothing is distinguishable from a genuinely free call.
-const usageOf = (response) => ({
-  input: response?.usageMetadata?.promptTokenCount ?? null,
-  output: response?.usageMetadata?.candidatesTokenCount ?? null,
-  total: response?.usageMetadata?.totalTokenCount ?? null,
-});
+// Output includes thinking (thoughtsTokenCount): Google bills it at the output
+// rate, and leaving it out made every recorded cost an undercount.
+export const usageOf = (response) => {
+  const m = response?.usageMetadata;
+  const output = m?.candidatesTokenCount == null && m?.thoughtsTokenCount == null
+    ? null : (m?.candidatesTokenCount ?? 0) + (m?.thoughtsTokenCount ?? 0);
+  return { input: m?.promptTokenCount ?? null, output, total: m?.totalTokenCount ?? null };
+};
 
 const IMAGE_NOTE = `Some documents below are attached as page images instead of text. Read them.
 For each one supplied as images, also return what you read: the bill's full text in billText
@@ -183,6 +186,11 @@ function makeClient({ apiKey, backend, project, location }) {
   return new GoogleGenAI({ apiKey });
 }
 
+// How hard the model thinks before answering ("minimal" | "low" | "medium" |
+// "high"). Unset leaves the model's own default, which differs by model:
+// gemini-4-hydrogen is reported to default to high. Thinking is billed as output.
+export const thinkingConfig = (level) => (level ? { thinkingConfig: { thinkingLevel: level.toUpperCase() } } : {});
+
 // Provider adapter contract: runAudit(bill, eob, opts)
 //   -> { data: validated-shape object, usage: {input, output, total} }.
 // Swapping providers means adding a sibling file with the same signature.
@@ -208,6 +216,7 @@ export async function runAudit(bill, eob, opts, planDigest = null) {
       maxOutputTokens: outputCeiling(billImages.length + eobImages.length),
       responseMimeType: "application/json",
       responseJsonSchema: findingsSchema,
+      ...thinkingConfig(opts.thinkingLevel),
     },
   }));
   assertComplete(response);
@@ -233,6 +242,7 @@ export async function runPlanExtract(sbc, opts) {
       responseJsonSchema: plansSchema,
       temperature: 0,
       maxOutputTokens: outputCeiling(images.length),
+      ...thinkingConfig(opts.thinkingLevel),
     },
   }));
   assertComplete(response);

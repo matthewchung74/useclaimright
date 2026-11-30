@@ -142,6 +142,11 @@ someone would deploy and silently fall back to the AI Studio key, quietly falsif
 the privacy page tells members. To roll back, set `GEMINI_BACKEND=developer` in
 `functions/.env` and redeploy.
 
+- **Model: `gemini-4-hydrogen` at `THINKING_LEVEL=low`** (since 2026-11-30). `gemini-3.6-flash`
+  passed its Vertex retirement date on 2026-11-19 and doubles in price on 2027-01-01.
+  `node functions/compare-models.mjs gemini-3.6-flash gemini-3.8-flash gemini-4-hydrogen@low`
+  chose it: 16/16 for hydrogen@low and 3.6-flash, 13/16 for 3.8-flash (truncated output).
+  Roll back with `MODEL_ID=gemini-3.6-flash` and an empty `THINKING_LEVEL=` in `functions/.env`.
 - **`location` must be `global`.** `gemini-3.6-flash` 404s in `us-central1` on Vertex and
   serves from the global endpoint. Verified against the live API.
 - `GEMINI_API_KEY` is still read and still set, deliberately: it makes the rollback a

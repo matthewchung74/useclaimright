@@ -7,6 +7,8 @@
 export const PRICING = {
   // Standard pricing through 2026-12-31; $1.50 / $7.50 from 2027-01-01.
   "gemini-3.6-flash": { input: 0.75, output: 3.75 },
+  // Vertex global standard rate, no dated change listed (read 2026-11-30).
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5 },
   "gemini-3-flash-preview": { input: 0.5, output: 3.0 },
   "gemini-2.5-flash": { input: 0.3, output: 2.5 },
 };

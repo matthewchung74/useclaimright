@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAuditParts } from "../providers/gemini.js";
+import { buildAuditParts, usageOf, thinkingConfig } from "../providers/gemini.js";
 
 const INS = "INSTRUCTIONS";
 const texts = (parts) => parts.filter((p) => p.text).map((p) => p.text).join("\n");
@@ -52,4 +52,25 @@ test("a document with BOTH text and images sends the images", () => {
 test("instructions lead, so the model reads them before any document", () => {
   const p = buildAuditParts({ text: "B", images: [] }, { text: "E", images: [] }, INS);
   assert.equal(p[0].text, INS);
+});
+
+// Thinking is billed as output. usageOf used to report candidatesTokenCount
+// alone, so every recorded cost left out the thinking the call was charged for.
+test("usageOf: output counts thinking tokens, because Google bills them as output", () => {
+  const u = usageOf({ usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50, thoughtsTokenCount: 200, totalTokenCount: 350 } });
+  assert.deepEqual(u, { input: 100, output: 250, total: 350 });
+});
+
+test("usageOf: no thinking reported is no thinking, and nothing reported stays null", () => {
+  assert.deepEqual(usageOf({ usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50, totalTokenCount: 150 } }),
+    { input: 100, output: 50, total: 150 });
+  assert.deepEqual(usageOf({}), { input: null, output: null, total: null });
+});
+
+// gemini-4-hydrogen defaults to high thinking; at "low" it passed every
+// compare-models case and wrote ~40% less output (2026-11-30).
+test("thinkingConfig: a level is sent upper-cased; unset or empty sends nothing", () => {
+  assert.deepEqual(thinkingConfig("low"), { thinkingConfig: { thinkingLevel: "LOW" } });
+  assert.deepEqual(thinkingConfig(""), {});
+  assert.deepEqual(thinkingConfig(undefined), {});
 });
