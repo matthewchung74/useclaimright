@@ -587,7 +587,7 @@ function showLimitDialog(kind) {
     ? `UseClaimRight is free, and every audit is a real AI reading of your documents line by line —
        which costs us money each time. Capping it at <b>10 a day</b> is what keeps it free for
        everyone, and stops an automated script from running the bill up.`
-    : `Reading a Summary of Benefits is the same kind of paid AI call as an audit, so plan uploads
+    : `Reading a plan document is the same kind of paid AI call as an audit, so plan uploads
        get their own smaller cap of <b>3 a day</b>. You only need one per plan year, so this is
        usually only hit while testing.`;
   $("ld-reset-local").textContent =
@@ -1430,7 +1430,7 @@ function renderReport(data, { ocrLow, model, planApplied, planReason, pairUnrela
       // they have already done, and costs a plan upload when they try.
       ? activePlan?.structured
         ? `Not checked against your plan — your plan document does not state a coverage period, so we cannot tell whether this bill falls inside it.`
-        : `Not checked against your plan — add your Summary of Benefits under “Your coverage” on the bills page to enable plan checks.`
+        : `Not checked against your plan's copays and deductible. <a href="#" id="plan-note-add">Add your plan →</a> future audits will be.`
       : planReason === "out_of_period"
         ? `Not checked against your plan — this bill's service dates fall outside your plan year${planYearEnd ? ` (ended ${escapeHtml(planYearEnd)})` : ""}.`
         : `Not checked against your plan — no service dates could be read from this bill.`;
@@ -2105,8 +2105,8 @@ function renderPlanCard() {
   if (!s) {
     // Empty slot, not a warning: dashed border echoes the dropzone grammar.
     el.innerHTML = `<div class="usage-card plan-line" style="border:1px dashed var(--line)">
-      <span class="muted">No plan on file — add your Summary of Benefits</span>
-      <span class="pl-actions"><a href="#" id="plan-add-now">Add now</a></span>
+      <span class="muted">No plan added — audits don't check copays or deductibles</span>
+      <span class="pl-actions"><a href="#" id="plan-add-now">Add plan</a></span>
     </div>`;
     $("plan-add-now").onclick = (e) => { e.preventDefault(); openOnboarding("bills"); };
   } else {
@@ -2141,7 +2141,7 @@ function renderPlanCard() {
         // Says what actually happens now. The old wording promised "trackers you've
         // created stay" while silently keeping SBC-created ones too — limits the
         // member never asked for, left labelled "from your SBC" with no SBC on file.
-        body: `${s.planName || "Your SBC"} will be removed, and audits will no longer be checked against it. `
+        body: `${s.planName || "Your plan"} will be removed, and audits will no longer be checked against it. `
           + `${sbcTrackerCount()} limit${sbcTrackerCount() === 1 ? "" : "s"} this plan set up will go with it. `
           + `Limits you added yourself, or accepted from an EOB, stay.`,
         confirmLabel: "Remove plan", danger: true,
@@ -2200,10 +2200,10 @@ async function prepareSbc(input) {
   resetStatePreservingFiles();
   state.sbcFlow = true;
   state.sbcOrigin = origin;
-  $("tab-bill").textContent = "Plan (SBC)";
+  $("tab-bill").textContent = "Plan";
   show("processing");
   try {
-    setStatus("Reading your Summary of Benefits…");
+    setStatus("Reading your plan document…");
     state.sbcName = files.length > 1 ? `${file.name} +${files.length - 1} more` : file.name;
 
     // Bytes FIRST, before any rendering. This check exists to avoid spending an
@@ -2247,7 +2247,7 @@ async function prepareSbc(input) {
     state.activeDoc = "bill";
     $("tab-eob").style.display = "none";
     $("save-eob-wrap").hidden = true;
-    setBatchLabels("Reviewing your Summary of Benefits — plan documents contain little personal info, but check anyway.");
+    setBatchLabels("Reviewing your plan document — plan documents contain little personal info, but check anyway.");
     renderReview();
     show("review");
   } catch (e) {
@@ -2386,7 +2386,7 @@ function renderUsage() {
     list.innerHTML = activePlan
       ? '<p class="muted">Nothing tracked yet. Your plan didn\'t list any visit limits we could read — ' +
         'if an EOB mentions one ("5 of 6 visits used"), we\'ll offer to track it in one click.</p>'
-      : '<p class="muted">Nothing tracked yet. Add your Summary of Benefits above and any visit limits ' +
+      : '<p class="muted">Nothing tracked yet. Add your plan above and any visit limits ' +
         'it lists — therapy visits, home health, and so on — get tracked here automatically.</p>';
   }
 

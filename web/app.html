@@ -86,6 +86,11 @@
   .dz .hint{color:var(--ink-soft);font-size:13px;margin-top:6px}
   .dz .picked{margin-top:10px;font-size:13.5px;font-weight:700;color:var(--good);word-break:break-all}
   .dz input{display:none}
+  #plan-status{margin-top:14px;padding:4px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);
+    font-size:13.5px;display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+  #plan-status-link{font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+  #plan-status.checking #plan-status-link{margin-left:auto;font-weight:600}
+  #plan-status.checking #plan-status-text::before{content:"✓ ";color:var(--good);font-weight:700}
   details.explain{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-top:16px}
   details.explain summary{font-weight:700;cursor:pointer;color:var(--brand-dark)}
   details.explain p{margin:10px 0 0;font-size:14px;color:var(--ink-soft)}
@@ -493,22 +498,29 @@
 
   <section id="onboarding" hidden>
     <div class="card plan-top" style="max-width:560px;margin:40px auto">
-      <h1>Set up your plan</h1>
-      <p class="lead" style="margin-bottom:18px">Upload your Summary of Benefits once, and every audit also checks the bill against what your plan promises — like a <span class="mono-money">$60</span> specialist copay billed as <span class="mono-money">$175</span>.</p>
+      <!-- Described by what is in it, not by an acronym. Insurers give this
+           document five different names; the explainer lists them once. This
+           screen is no longer a gate after sign-in — it opens from the upload
+           page, the report and the bills page, and the link below says which
+           one it goes back to (planentry.js). -->
+      <h1>Add your plan</h1>
+      <p class="lead" style="margin-bottom:18px">Your plan sets what you should pay — a <span class="mono-money">$60</span> specialist copay, a <span class="mono-money">$1,500</span> deductible. Add it once and every audit also checks the bill against those numbers.</p>
       <label class="dz" id="dz-sbc">
         <span class="ico">📄</span>
-        <b>Summary of Benefits (SBC)</b>
-        <div class="hint">Drop it here or click to choose · PDF or photo<br>This is about your plan — not a bill or EOB</div>
+        <b>Your plan's benefits document</b>
+        <div class="hint">The PDF that lists your copays, deductible and out-of-pocket max<br>Drop it here or click to choose · PDF or photo<br>Not a bill or an insurance letter (EOB)</div>
         <input id="sbc-file" type="file" multiple accept="application/pdf,image/*,text/html,.html,.htm,text/plain,.txt">
       </label>
-      <details class="explain" style="margin-top:12px"><summary>What's an SBC, and where do I find it?</summary>
-        <p>A standard 4–8 page document every plan must provide — a grid of what you pay per visit type.
-        Find it: your insurer's website → your plan → “Summary of Benefits and Coverage” (PDF);
-        your enrollment packet or open-enrollment email; or ask HR.</p>
-        <p class="watch">Never opened one? <span class="play" aria-hidden="true"></span><a class="vid" href="https://youtube.com/shorts/D7ZMQ1V1-ts" target="_blank" rel="noopener">Watch: what an SBC is and where to find it</a> — 39-second video</p>
+      <details class="explain" style="margin-top:12px"><summary>Which document is this, and where do I find it?</summary>
+        <p>Insurers name it differently: <b>Summary of Benefits and Coverage (SBC)</b>, <b>Plan Document</b>,
+        <b>Summary Plan Description</b>, <b>Evidence of Coverage</b>, or <b>Benefits Booklet</b>. Any of them
+        works. If yours is a long booklet, we find the benefits pages in it.</p>
+        <p><b>Where to find it:</b> your insurer's website or app → <i>Plan</i> or <i>Coverage</i> → <i>Documents</i>;
+        your open-enrollment email; or ask HR.</p>
+        <p class="watch">Never opened one? <span class="play" aria-hidden="true"></span><a class="vid" href="https://youtube.com/shorts/D7ZMQ1V1-ts" target="_blank" rel="noopener">Watch: what it is and where to find it</a> — 39-second video</p>
       </details>
       <div id="onboarding-error" class="error" hidden></div>
-      <p style="text-align:center;margin-top:18px"><a href="#" id="skip-onboarding" style="font-size:14px">Skip for now — audit a bill first</a></p>
+      <p style="text-align:center;margin-top:18px"><a href="#" id="skip-onboarding" style="font-size:14px">Not now — back to your audits</a></p>
     </div>
   </section>
 
@@ -660,7 +672,13 @@
       <label class="muted" style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px">
         <input type="checkbox" id="no-eob" style="width:auto"> I don't have an EOB — audit the bill alone
       </label>
-      <p class="muted" id="no-eob-note" hidden style="margin-top:6px">No EOB yet? We can still catch duplicate charges and coding issues on the bill itself — and if your Summary of Benefits is on file (under “Your coverage” on the bills page), we'll also check the bill against your plan's promised copays and limits. The strongest check, comparing what you were billed against what insurance says you owe, still needs the EOB — the audit gets stronger when it arrives.</p>
+      <!-- Whether THIS audit will be checked against a plan, said where the audit
+           is set up. Filled by renderUploadPlanStatus() on every show("upload"). -->
+      <div id="plan-status" class="muted">
+        <span id="plan-status-text"></span>
+        <a href="#" id="plan-status-link"></a>
+      </div>
+      <p class="muted" id="no-eob-note" hidden style="margin-top:6px">No EOB yet? We can still catch duplicate charges and coding issues on the bill itself. The strongest check, comparing what you were billed against what insurance says you owe, still needs the EOB — the audit gets stronger when it arrives.</p>
       <details class="explain">
         <summary>What's an EOB, and where do I find it?</summary>
         <p>An <b>Explanation of Benefits (EOB)</b> is the statement your <b>insurance company</b> sends after processing a claim. It says "THIS IS NOT A BILL" and lists, for each service: what the provider billed, what your plan <i>allowed</i>, what the plan paid, and what <b>you</b> actually owe. It's the answer key we check your bill against.</p>

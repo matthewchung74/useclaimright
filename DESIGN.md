@@ -52,7 +52,7 @@
 - **Evidence quote:** mono type, narrow teal left rule, source label (Bill/EOB/SBC); every conclusion visibly points to its source. Never show a dollar result without where it came from.
 - **The review gate is the privacy story:** every page is shown before it is sent — "This is what we send" — so a member sees the documents leave rather than being told they did. The other half of that story is that the source is public, so the claim is checkable rather than asserted. Never reduce either to a shield icon.
 - **The receipt:** the audit summary is styled as a perforated thermal receipt — mono figures, "WORTH DISPUTING" total — built to be screenshotted.
-- **Plan card ("Your plan"):** styled like the benefits card in a wallet — mono values (deductible, OOP max, copays); plan-mismatch findings draw the cross-reference explicitly ("Your SBC says $60 copay → this bill applies $175").
+- **Plan card ("Your plan"):** styled like the benefits card in a wallet — mono values (deductible, OOP max, copays); plan-mismatch findings draw the cross-reference explicitly ("Your plan says $60 copay → this bill applies $175").
 
 ## Decisions Log
 | Date | Decision | Rationale |

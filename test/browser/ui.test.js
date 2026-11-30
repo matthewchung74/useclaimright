@@ -496,6 +496,42 @@ test("phone: the deductible card names its scope and keeps the 'to go' inside th
 });
 
 // ---------------------------------------------------------------------------
+// The plan screen used to lead with an acronym (SBC) most members have never
+// heard, as a gate before their first audit. It now describes the document by
+// what is in it, lists the names insurers give it once, and the upload page
+// says whether this audit will be checked against a plan at all.
+// ---------------------------------------------------------------------------
+test("plan copy: the plan screen describes the document, and upload carries a status row", async () => {
+  await showSection("onboarding");
+  const m = await page.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    const status = q("#upload #plan-status");
+    return {
+      h1: q("#onboarding h1")?.textContent.trim(),
+      dz: q("#dz-sbc b")?.textContent.trim(),
+      hint: q("#dz-sbc .hint")?.textContent ?? "",
+      lead: q("#onboarding .lead")?.textContent ?? "",
+      explain: q("#onboarding details.explain")?.textContent ?? "",
+      hasLink: !!q("#upload #plan-status #plan-status-link"),
+      afterNoEob: !!status && !!(q("#no-eob").compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING),
+      noEobNote: q("#no-eob-note")?.textContent ?? "",
+    };
+  });
+  assert.equal(m.h1, "Add your plan");
+  assert.equal(m.dz, "Your plan's benefits document");
+  assert.match(m.hint, /lists your copays, deductible and out-of-pocket max/);
+  assert.match(m.lead, /\$60/);
+  assert.match(m.lead, /\$1,500/);
+  for (const name of ["Summary of Benefits and Coverage (SBC)", "Plan Document", "Summary Plan Description",
+    "Evidence of Coverage", "Benefits Booklet"]) {
+    assert.ok(m.explain.includes(name), `explainer must name "${name}"`);
+  }
+  assert.ok(m.hasLink, "#upload needs #plan-status with #plan-status-link");
+  assert.ok(m.afterNoEob, "#plan-status sits after the no-EOB checkbox");
+  assert.doesNotMatch(m.noEobNote, /Your coverage/, "the status row replaces the pointer to the bills page");
+});
+
+// ---------------------------------------------------------------------------
 // A1 — the module boots and every control it wires is actually bound
 //
 // The one failure that has reached production: app.js referenced an identifier
@@ -519,7 +555,7 @@ test("app.js loads clean and binds every control it wires", async () => {
       const wired = [
         "google-signin", "password-signin", "toggle-signup", "forgot-password",
         "go-signup", "verify-continue", "verify-resend", "verify-signout",
-        "menu-btn", "signout", "reset-account", "skip-onboarding",
+        "menu-btn", "signout", "reset-account", "skip-onboarding", "plan-status-link",
       ];
       return {
         missing: wired.filter((id) => !document.getElementById(id)),
