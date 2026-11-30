@@ -194,18 +194,28 @@ export const thinkingConfig = (level) => (level ? { thinkingConfig: { thinkingLe
 // Provider adapter contract: runAudit(bill, eob, opts)
 //   -> { data: validated-shape object, usage: {input, output, total} }.
 // Swapping providers means adding a sibling file with the same signature.
+// The whole instruction text for one audit call. `retryNote` is the schema
+// validator's complaint on a second attempt. It goes HERE, never into a
+// document: appended to the EOB's text it turned a bill-only audit into one
+// with an "EOB" holding only that note, and dropped BILL_ONLY_NOTE with it.
+export function auditInstructions(bill, eob, planDigest = null, retryNote = "") {
+  const billImages = bill.images || [];
+  const eobImages = eob.images || [];
+  let instructions = AUDIT_INSTRUCTIONS + (planDigest ? planTermsBlock(planDigest) : "");
+  if (!eob.text?.trim() && !eobImages.length) instructions += `\n\n${BILL_ONLY_NOTE}`;
+  if (billImages.length || eobImages.length) instructions += `\n\n${IMAGE_NOTE}`;
+  instructions += `\n\n${PATIENT_NOTE}`;
+  if (retryNote) instructions += `\n\nSYSTEM NOTE: ${retryNote}. Return valid JSON matching the schema exactly.`;
+  return instructions;
+}
+
 export async function runAudit(bill, eob, opts, planDigest = null) {
   const { modelId } = opts;
   const ai = makeClient(opts);
   const billImages = bill.images || [];
   const eobImages = eob.images || [];
-  const asImages = billImages.length > 0 || eobImages.length > 0;
 
-  let instructions = AUDIT_INSTRUCTIONS + (planDigest ? planTermsBlock(planDigest) : "");
-  if (!eob.text?.trim() && !eobImages.length) instructions += `\n\n${BILL_ONLY_NOTE}`;
-  if (asImages) instructions += `\n\n${IMAGE_NOTE}`;
-  instructions += `\n\n${PATIENT_NOTE}`;
-
+  const instructions = auditInstructions(bill, eob, planDigest, opts.retryNote);
   const parts = buildAuditParts(bill, eob, instructions);
 
   const response = await withRetry("audit", () => ai.models.generateContent({

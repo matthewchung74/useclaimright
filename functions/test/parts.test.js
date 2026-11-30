@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAuditParts, usageOf, thinkingConfig } from "../providers/gemini.js";
+import { buildAuditParts, usageOf, thinkingConfig, auditInstructions } from "../providers/gemini.js";
 
 const INS = "INSTRUCTIONS";
 const texts = (parts) => parts.filter((p) => p.text).map((p) => p.text).join("\n");
@@ -73,4 +73,27 @@ test("thinkingConfig: a level is sent upper-cased; unset or empty sends nothing"
   assert.deepEqual(thinkingConfig("low"), { thinkingConfig: { thinkingLevel: "LOW" } });
   assert.deepEqual(thinkingConfig(""), {});
   assert.deepEqual(thinkingConfig(undefined), {});
+});
+
+// The schema-retry note used to be appended to the EOB's TEXT. On a bill-only
+// audit that made the EOB non-empty: the bill-only instruction was dropped and
+// an "===== EOB =====" section holding only the note was sent, so the model
+// audited against an EOB that did not exist. The note belongs in the
+// instructions, and the documents stay exactly as uploaded.
+test("retry note: a bill-only audit stays bill-only, and no EOB section appears", () => {
+  const bill = { text: "Line 1 99213 Office visit $120.00", images: [] };
+  const noEob = { text: "", images: [] };
+  const ins = auditInstructions(bill, noEob, null, "your previous response failed schema validation: X");
+  assert.match(ins, /No EOB was provided for this audit/);
+  assert.match(ins, /previous response failed schema validation: X/);
+  const parts = buildAuditParts(bill, noEob, ins);
+  assert.ok(!parts.some((p) => /===== EOB/.test(p.text || "")), "no EOB section");
+});
+
+test("retry note: an image EOB keeps its images and the note still reaches the model", () => {
+  const bill = { text: "", images: ["b1"] };
+  const eob = { text: "", images: ["e1"] };
+  const ins = auditInstructions(bill, eob, null, "failed: Y");
+  assert.doesNotMatch(ins, /No EOB was provided/);
+  assert.match(ins, /failed: Y/);
 });

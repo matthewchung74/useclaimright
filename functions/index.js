@@ -3,7 +3,7 @@ import { defineSecret } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import Ajv from "ajv";
-import { findingsSchema, computeAtStake, verifyEvidence, reconcileStatedAmounts, applyEobTotalCheck } from "./schema.js";
+import { findingsSchema, computeAtStake, verifyEvidence, reconcileStatedAmounts, applyEobTotalCheck, dropEobFindingsWithoutEob } from "./schema.js";
 import { buildDisputeLetter } from "./letter.js";
 import Stripe from "stripe";
 import {
@@ -408,8 +408,8 @@ export const analyze = onCall(
         const errText = ajv.errorsText(validate.errors);
         const retry = await runAudit(
           billDoc,
-          { ...eobDoc, text: `${eobDoc.text}\n\n[SYSTEM NOTE: your previous response failed schema validation: ${errText}. Return valid JSON matching the schema exactly.]` },
-          opts,
+          eobDoc,
+          { ...opts, retryNote: `your previous response failed schema validation: ${errText}` },
           planDigest
         );
         usage = addUsage(usage, retry.usage);
@@ -446,8 +446,6 @@ export const analyze = onCall(
     // Verify against whatever text we actually have. For a scanned document
     // that is the model's own transcription: weaker than independent ground
     // truth, but it still catches a quote the model did not read anywhere.
-    const billSource = billDoc.text.trim() || result.billText || "";
-    const eobSource = eobDoc.text.trim() || result.eobText || "";
     // What the member actually uploaded, which is NOT the same as what we hold
     // text for. billText/eobText are optional in the schema, so a PDF the model
     // declines to echo back leaves us with no text for a document that very
@@ -457,6 +455,19 @@ export const analyze = onCall(
       eob: !!(eobDoc.text.trim() || eobDoc.images.length),
       sbc: !!planDigest,
     };
+    const billSource = billDoc.text.trim() || result.billText || "";
+    // No EOB uploaded means no EOB text, whatever the model returned as eobText:
+    // a quote checked against the model's own invention proves nothing.
+    const eobSource = supplied.eob ? (eobDoc.text.trim() || result.eobText || "") : "";
+
+    // Bill-only: EOB-comparison findings cannot exist. Enforced in code because
+    // not_in_eob carries an empty eobQuote, which verifyEvidence cannot reject.
+    const billOnly = dropEobFindingsWithoutEob(result, supplied.eob);
+    result = billOnly.result;
+    if (billOnly.dropped.length) {
+      console.error("bill-only audit returned EOB findings — removed",
+        { uid, model: MODEL_ID, types: billOnly.dropped.map((f) => f.type) });
+    }
     // Before the evidence check, because a finding corrected here still has to
     // survive it: an amount can be repaired, a fabricated quote cannot.
     const reconciled = reconcileStatedAmounts(result);

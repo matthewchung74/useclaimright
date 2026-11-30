@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Ajv from "ajv";
-import { findingsSchema, computeAtStake, verifyEvidence, linesIn, statedDifference, reconcileStatedAmounts, applyEobTotalCheck } from "../schema.js";
+import { findingsSchema, computeAtStake, verifyEvidence, linesIn, statedDifference, reconcileStatedAmounts, applyEobTotalCheck, dropEobFindingsWithoutEob } from "../schema.js";
 
 const ajv = new Ajv({ allErrors: true });
 const validate = ajv.compile(findingsSchema);
@@ -524,4 +524,51 @@ test("applyEobTotalCheck: a result without the field passes through the other fi
   assert.equal(costShare(result).length, 0);
   assert.equal(result.findings.length, 2);
   assert.equal(skipped, "not_extracted");
+});
+
+// A bill-only audit must not carry findings that compare against an EOB. The
+// prompt says so (BILL_ONLY_NOTE), but a prompt is a request: a schema-retry
+// once put text into the EOB slot and the note was dropped, and nothing in code
+// stopped not_in_eob on every line from becoming "worth disputing: the whole bill".
+// not_in_eob is allowed an empty eobQuote, so verifyEvidence cannot catch it.
+test("bill-only: EOB-comparison findings are removed in code, others stay", () => {
+  const result = {
+    totals: { billed: 500, eobAllowed: 0, patientResponsibility: 0, totalAtStake: 600 },
+    findings: [
+      { type: "not_in_eob", lineRef: "Line 1", amountAtStake: 300, evidence: { billQuote: "a", eobQuote: "", sbcQuote: "" } },
+      { type: "billed_vs_allowed_mismatch", lineRef: "Line 2", amountAtStake: 100, evidence: { billQuote: "b", eobQuote: "", sbcQuote: "" } },
+      { type: "cost_share_error", lineRef: "Line 2", amountAtStake: 50, evidence: { billQuote: "", eobQuote: "", sbcQuote: "" } },
+      { type: "duplicate_charge", lineRef: "Line 3", amountAtStake: 150, evidence: { billQuote: "c", eobQuote: "", sbcQuote: "" } },
+    ],
+  };
+  const out = dropEobFindingsWithoutEob(result, false);
+  assert.deepEqual(out.result.findings.map((f) => f.type), ["duplicate_charge"]);
+  assert.deepEqual(out.dropped.map((f) => f.type), ["not_in_eob", "billed_vs_allowed_mismatch", "cost_share_error"]);
+  assert.equal(out.result.totals.totalAtStake, 150);
+});
+
+test("with an EOB supplied, nothing is removed and the object is returned as-is", () => {
+  const result = { totals: { billed: 500 }, findings: [{ type: "not_in_eob", amountAtStake: 300, evidence: {} }] };
+  const out = dropEobFindingsWithoutEob(result, true);
+  assert.equal(out.result, result);
+  assert.deepEqual(out.dropped, []);
+});
+
+// quoteIsSupported's fallback matched each token anywhere in the document, so a
+// quoted amount the document never prints passed inside a longer one: "45.50"
+// inside "$145.50", code "0053" inside "80053". Tokens must match whole.
+test("evidence: an amount that only appears inside a longer number is not supported", () => {
+  const bill = "Line 1 80053 Comprehensive metabolic panel 03/20/2026 $145.50\nLine 2 80053 Comprehensive metabolic panel 03/20/2026 $145.50";
+  const fabricated = { totals: { billed: 291 }, findings: [{ type: "duplicate_charge", lineRef: "Line 9", amountAtStake: 45.5,
+    evidence: { billQuote: "Line 9 0053 metabolic panel $45.50", eobQuote: "", sbcQuote: "" } }] };
+  const out = verifyEvidence(fabricated, { bill, eob: "", sbc: null, supplied: { bill: true, eob: false, sbc: false } });
+  assert.equal(out.result.findings.length, 0, "a quote of $45.50 / 0053 must not verify against $145.50 / 80053");
+});
+
+test("evidence: whole-token matching still accepts a tidied scan quote", () => {
+  const bill = "Line 1  80053  Comprehensive metabolic panel  03/20/2026  $145.50\nLine 2  80053  Comprehensive metabolic panel  03/20/2026  $145.50";
+  const tidied = { totals: { billed: 291 }, findings: [{ type: "duplicate_charge", lineRef: "Line 1-2", amountAtStake: 145.5,
+    evidence: { billQuote: "80053 Comprehensive metabolic panel 03/20/2026 $145.50 (Line 2)", eobQuote: "", sbcQuote: "" } }] };
+  const out = verifyEvidence(tidied, { bill, eob: "", sbc: null, supplied: { bill: true, eob: false, sbc: false } });
+  assert.equal(out.result.findings.length, 1);
 });

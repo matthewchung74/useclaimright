@@ -204,12 +204,19 @@ function quoteIsSupported(quote, doc) {
   if (!tokens.length) return false;
   const numeric = tokens.filter((t) => /\d/.test(t));
   const words = tokens.filter((t) => !/\d/.test(t));
-  const hit = (list) => (list.length ? list.filter((t) => doc.includes(t)).length / list.length : 1);
+  const hit = (list, has) => (list.length ? list.filter((t) => has(t, doc)).length / list.length : 1);
   // With no numbers at all there is nothing hard to check against, so the
   // wording itself has to carry the burden.
-  if (!numeric.length) return hit(words) >= 0.8;
-  return hit(numeric) >= NUMERIC_HIT && hit(words) >= WORD_HIT;
+  if (!numeric.length) return hit(words, wordIn) >= 0.8;
+  return hit(numeric, numberIn) >= NUMERIC_HIT && hit(words, wordIn) >= WORD_HIT;
 }
+
+const wordIn = (t, doc) => doc.includes(t);
+// A number must appear as itself, not inside a longer number: "45.50" is not
+// in "145.50", and "0053" is not in "80053". A code followed by a modifier
+// ("80053-26") still counts. Same boundary rule as amountRe below.
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const numberIn = (t, doc) => new RegExp(`(^|[^0-9.])${escapeRe(t)}(?![0-9])`).test(doc);
 
 // Each quote field is checked against the document it claims to come from. An
 // empty quote is not a claim — sbcQuote is "" on every non-plan finding — so it
@@ -362,6 +369,26 @@ function isSumVsTotal(f, stated) {
 // Returns { result, replaced, skipped, derived }: `replaced` is the model's own
 // findings that were removed, `skipped` why no finding was written (null when
 // the check ran), `derived` the arithmetic, for the log.
+// Finding types that only exist as a comparison against an EOB.
+const EOB_COMPARISON_TYPES = new Set(["billed_vs_allowed_mismatch", "not_in_eob", "cost_share_error"]);
+
+// A bill-only audit cannot have EOB-comparison findings, whatever the model
+// returns. BILL_ONLY_NOTE asks for that, but a prompt is a request, and a
+// not_in_eob finding carries an empty eobQuote by design, so verifyEvidence has
+// nothing to reject: every line "missing from the EOB" became "worth
+// disputing: the whole bill". Enforced here, in code, like the plan gate.
+export function dropEobFindingsWithoutEob(result, eobSupplied) {
+  if (eobSupplied) return { result, dropped: [] };
+  const findings = result?.findings || [];
+  const dropped = findings.filter((f) => EOB_COMPARISON_TYPES.has(f.type));
+  if (!dropped.length) return { result, dropped };
+  const kept = findings.filter((f) => !EOB_COMPARISON_TYPES.has(f.type));
+  return {
+    result: { ...result, findings: kept, totals: { ...result.totals, totalAtStake: computeAtStake(kept, result.totals?.billed) } },
+    dropped,
+  };
+}
+
 export function applyEobTotalCheck(result, sources) {
   const d = deriveEobTotal(result, sources);
   const findings = result?.findings || [];
