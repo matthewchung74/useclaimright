@@ -1,7 +1,8 @@
 {
   "hosting": {
     "public": "web",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "predeploy": ["npm --prefix \"$PROJECT_DIR/test/browser\" test"],
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.bak"],
     "cleanUrls": true,
     "headers": [
       {
@@ -22,6 +23,7 @@
     {
       "source": "functions",
       "codebase": "default",
+      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" test"],
       "ignore": ["node_modules", ".git", "*.log"]
     }
   ],
