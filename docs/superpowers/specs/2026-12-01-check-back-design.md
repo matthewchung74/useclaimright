@@ -17,7 +17,10 @@ medical bill would feel like a breach. So the report has to ask.
 - Goal: hear, the day it happens, that a finding was right or wrong, and get permission
   to ask later whether the bill was fixed.
 - Non-goal: an outcomes dashboard, automated follow-up emails, a store of results per
-  audit. The inbox is the list at this volume.
+  audit. The alert email says a note arrived; the list is `node functions/followups.mjs`,
+  read from the `feedback` collection. (Amended after review: the alert sends at most one
+  email per five minutes, so the check-back, tapped seconds after the answer, is the email
+  most likely to be swallowed.)
 - Anti-goal: anything that reads as tracking. No email is used unless the person tapped
   the button that says it will be. No document content leaves in analytics.
 

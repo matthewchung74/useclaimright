@@ -4,8 +4,11 @@
 // reached by hand can be followed up where they were found; a stranger who found
 // the app alone cannot — their sign-in email is for sign-in, and nobody who just
 // uploaded a medical bill should get an email they did not ask for. So the
-// report asks. Answers go out as feedback notes (category "outcome"), whose
-// alert email is the follow-up list. No DOM here: functions/test imports it.
+// report asks. Answers go out as feedback notes (category "outcome"). The alert
+// email says one arrived; the list of who may be emailed is
+// `node functions/followups.mjs`, because the alert sends at most one email per
+// five minutes and the check-back is usually tapped seconds after the answer.
+// No DOM here: functions/test imports it.
 
 export const OUTCOME_ANSWERS = ["yes", "not_sure", "no"];
 export const CHECKBACK_MESSAGE = "OK to check back: yes";

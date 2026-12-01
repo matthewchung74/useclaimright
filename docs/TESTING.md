@@ -668,7 +668,9 @@ The first-run plan gate was removed on 2026-11-29. What E8 checked now lives els
 3. On a report with findings (not the sample), the **Was this right?** card sits under the report.
    Tap **Yes**. ✓ An alert email: category `outcome`, "Was this right? yes", the audit id and your
    address. ✓ The card asks "Can we check back in a few weeks…" with your email.
-   Tap **Yes, check back**. ✓ A second email, "OK to check back: yes". ✓ "We'll check back with you."
+   Tap **Yes, check back**. ✓ "We'll check back with you." ✓ `node functions/followups.mjs` lists
+   this audit under "OK to check back". A second alert email arrives only if five minutes passed
+   since the first — the alert's floor (docs/ALERTS.md), so its absence is not a failure.
    ✓ Re-open the same audit: no card. Each tap is one of the 20 feedback a day.
    No thanks, a failed send and the sample are covered by `ui.test.js` ("outcome: …", "sample: …").
 
