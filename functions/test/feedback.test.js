@@ -35,3 +35,9 @@ test("validateFeedback: accepts a question, with the step it was asked from", ()
   assert.equal(r.value.category, "question");
   assert.equal(r.value.screen, "report:no-eob");
 });
+
+test("validateFeedback: accepts an outcome answer tied to its audit", () => {
+  const r = validateFeedback({ message: "Was this right? yes", category: "outcome", screen: "report:outcome", auditId: "a1" });
+  assert.equal(r.ok, true, r.errors.join("; "));
+  assert.equal(r.value.category, "outcome");
+});
