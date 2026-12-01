@@ -145,15 +145,15 @@ Blocked on something an agent must not do, not on effort. Skip them and say so.
 ## Run log — what has actually been executed
 
 One row per plan, latest run only. Full write-ups of earlier runs are in
-`docs/TESTING-HISTORY.md`. **Every model-dependent row below predates the 2026-11-30 switch to
-gemini-4-hydrogen.**
+`docs/TESTING-HISTORY.md`. **Model-dependent rows dated before 2026-11-30 predate the switch to gemini-4-hydrogen;
+E1, M1 and M2 have been re-run on it.**
 
 | Plan | Last run | By | Result |
 |---|---|---|---|
-| E1 | 2026-09-13 | agent | ✓ $2,115.00 / $841.75 / $186.35 / **$822.15** (145.50 + 18.00 + 658.65). Model-side cost-share finding; the code-side check (2026-11-29) has not run on production |
+| E1 | 2026-11-30 | person | ✓ gemini-4-hydrogen@low: $2,115.00 / $841.75 / $186.35 / **$822.15** (145.50 + 658.65 + 18.00); the $18.00 is the code-side check, first production run. No dropped quotes. $0.035 |
 | E1b | 2026-11-30 | tier 1 | ✓ automated in `ui.test.js` ("E1b: …", two tests). Last manual run 2026-09-09 |
-| M1 | 2026-09-13 | agent | ✓ Acme Silver PPO 2026-01-01 → 2026-12-31; deductible $50.00 of $1,500.00, OOP $0.00 of $6,000.00; Rehabilitation 0/20, Outpatient mental health 0/6. Added from the bills page; the upload-page route is new (E8, emulator only) |
-| M2 | 2026-09-13 | agent | ✓ $210.00 / $95.00 / $95.00 / **$150.00** — $115 billed-above-allowed + $35 copay mismatch quoting the SBC row; tracker 1 of 20 |
+| M1 | 2026-11-30 | person | ✓ gemini-4-hydrogen@low, from the report footer's Add your plan: Acme Silver PPO 2026-01-01 → 2026-12-31; deductible $50.00 of $1,500.00, OOP $0.00 of $6,000.00; Rehabilitation 0/20, Outpatient mental health 0/6. $0.013 |
+| M2 | 2026-11-30 | person | ✓ gemini-4-hydrogen@low: $210.00 / $95.00 / $95.00 / **$150.00** — $115 billed-above-allowed + $35 copay mismatch quoting the SBC row; tracker 1 of 20. $0.027 |
 | M3 | 2026-09-13 | agent | ✓ $175.00 / $120.00 / $120.00 / **$55.00**, no plan-mismatch findings; tracker 1 of 6 |
 | M4 | 2026-09-13 | agent | ✓ "2 audits: 2 bill+EOB pairs"; one review, 3 tabs; landed on Bills & coverage, JUST AUDITED 2 bills · $110.00; consolidated EOB saved once |
 | M5 | 2026-09-13 | agent | ✓ nothing pre-selected with 4 saved EOBs; $175.00 / $0.00 / $175.00 / **$175.00**, one `not_in_eob`; no "every line came back missing" warning |
