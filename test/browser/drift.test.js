@@ -347,3 +347,17 @@ test("nothing is served from cache without revalidating", () => {
   assert.deepEqual(stale, [],
     "a script that outlives its page serves old code against new markup");
 });
+
+// The privacy page says when we email someone about a bill. The report's "ask
+// us" box promises an emailed reply about that report, so a privacy sentence
+// claiming the check-back tap is the ONLY way is false the day it ships.
+test("privacy.html: the check-back sentence leaves room for replies to questions", () => {
+  const privacy = read("web/privacy.html").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const app = read("web/app.html");
+  const m = privacy.match(/[^.]*email you about a bill only if[^.]*\./i);
+  assert.ok(m, "privacy.html no longer says when we email about a bill — the check-back promise is gone");
+  if (/A person replies by email/.test(app)) {
+    assert.match(m[0], /repl/i,
+      `app.html promises an emailed reply to questions, but privacy.html says: "${m[0].trim()}"`);
+  }
+});
