@@ -1089,6 +1089,54 @@ test("outcome: Yes, check back sends the second note; No thanks sends nothing", 
   }
 });
 
+test("outcome: a send that returns after another report opened leaves that report's card alone", async () => {
+  // Answer on audit a1, then open a2 while the note is still in flight. The
+  // reply belongs to a1: a2's card must stay on its own "Was this right?", or a
+  // check-back tapped there is consent about a bill nobody was asked about.
+  const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const sent = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await p.route("**/submitFeedback", async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    sent.push(JSON.parse(req.postData()).data);
+    await gate;
+    return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ result: { ok: true } }) });
+  });
+  try {
+    await p.goto(`${origin}/app?sample=1`, { waitUntil: "networkidle" });
+    await p.waitForSelector("#report-findings .finding");
+    await p.evaluate(() => {
+      localStorage.removeItem("ucr-outcome-answered");
+      const card = document.getElementById("outcome-card");
+      card.dataset.auditId = "a1";
+      card.hidden = false;
+    });
+    await p.click('#outcome-card button[data-answer="no"]');
+    await p.waitForFunction(() => document.querySelector("#outcome-card .outcome-ask .outcome-status").textContent === "Sending…");
+    while (!sent.length) await p.waitForTimeout(20);
+    // What resetOutcomeCard does when a2's report renders.
+    await p.evaluate(() => {
+      const card = document.getElementById("outcome-card");
+      card.dataset.auditId = "a2";
+      card.querySelector(".outcome-ask").hidden = false;
+      card.querySelector(".outcome-thanks").hidden = true;
+      for (const el of card.querySelectorAll(".outcome-status")) el.textContent = "";
+      for (const b of card.querySelectorAll("button")) b.disabled = false;
+    });
+    release();
+    await p.waitForTimeout(400);
+    const s = await cardState(p);
+    assert.equal(sent[0].auditId, "a1");
+    assert.ok(s.ask && !s.thanks, "a2's card must still ask its own question, not offer a check-back");
+    assert.deepEqual(s.answered, ["a1"], "a1 was answered; a2 was not");
+  } finally {
+    await p.close();
+  }
+});
+
 test("outcome: a failed send keeps the buttons and says why", async () => {
   const { p, sent } = await outcomePage({ fail: true });
   try {

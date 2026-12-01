@@ -1313,29 +1313,35 @@ function resetOutcomeCard(findingsCount) {
       for (const b of answers) b.disabled = true;
       ask.querySelector(".outcome-status").textContent = "Sending…";
       const error = await sendFeedback({ message: outcomeMessage(answer), category: "outcome", screen: "report:outcome", auditId });
+      if (!error) {
+        try { localStorage.setItem(ANSWERED_KEY, withAnswered(readAnswered(), auditId)); } catch {}
+        track("outcome_answered", { answer });
+      }
+      // Another report opened while this was sending: the card is that audit's
+      // now, and a check-back offered on it would be about the wrong bill.
+      if (card.dataset.auditId !== auditId) return;
       if (error) {
         ask.querySelector(".outcome-status").textContent = error;
         for (const b of answers) b.disabled = false;
         return;
       }
-      try { localStorage.setItem(ANSWERED_KEY, withAnswered(readAnswered(), auditId)); } catch {}
-      track("outcome_answered", { answer });
       ask.hidden = true;
       thanks.hidden = false;
     };
   }
   const yes = $("outcome-checkback");
   yes.onclick = async () => {
+    const auditId = card.dataset.auditId;
     yes.disabled = true;
     thanks.querySelector(".outcome-status").textContent = "Sending…";
-    const error = await sendFeedback({ message: CHECKBACK_MESSAGE, category: "outcome", screen: "report:checkback",
-      auditId: card.dataset.auditId });
+    const error = await sendFeedback({ message: CHECKBACK_MESSAGE, category: "outcome", screen: "report:checkback", auditId });
+    if (!error) track("checkback_ok");
+    if (card.dataset.auditId !== auditId) return;
     if (error) {
       thanks.querySelector(".outcome-status").textContent = error;
       yes.disabled = false;
       return;
     }
-    track("checkback_ok");
     thanks.querySelector(".outcome-checkback-ask").hidden = true;
     yes.hidden = true;
     $("outcome-nothanks").hidden = true;
