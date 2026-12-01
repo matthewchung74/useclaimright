@@ -665,6 +665,12 @@ The first-run plan gate was removed on 2026-11-29. What E8 checked now lives els
    ✓ "Thanks — we read every note." and the card closes itself.
    ✓ Firestore `feedback` holds uid, email, message, category, screen and — from a report — the
    auditId.
+3. On a report with findings (not the sample), the **Was this right?** card sits under the report.
+   Tap **Yes**. ✓ An alert email: category `outcome`, "Was this right? yes", the audit id and your
+   address. ✓ The card asks "Can we check back in a few weeks…" with your email.
+   Tap **Yes, check back**. ✓ A second email, "OK to check back: yes". ✓ "We'll check back with you."
+   ✓ Re-open the same audit: no card. Each tap is one of the 20 feedback a day.
+   No thanks, a failed send and the sample are covered by `ui.test.js` ("outcome: …", "sample: …").
 
 # Auth
 

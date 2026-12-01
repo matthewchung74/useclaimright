@@ -37,6 +37,8 @@ medical bill into a third-party analytics system.
 | `eob_saved`, `tracker_warning_shown` | feature use | — |
 | `plan_added` | a plan was extracted and saved | `origin`: upload \| report \| bills |
 | `tracker_created` | a plan limit starts being tracked | `source`: sbc \| remark \| manual |
+| `outcome_answered` | "Was this right?" answered on a report, after the note is sent | `answer`: yes \| not_sure \| no |
+| `checkback_ok` | "Yes, check back" tapped, after the note is sent | — |
 
 **Count arrivals with `session_authed`, not `signed_in`.** `signed_in` fires from the
 sign-in click, which almost nobody performs: Firebase keeps the session, so a returning
