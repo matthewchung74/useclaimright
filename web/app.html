@@ -253,6 +253,16 @@
   .ask-done .tick{width:36px;height:36px;border-radius:9999px;background:var(--good);display:flex;align-items:center;justify-content:center;flex-shrink:0}
   .ask-done blockquote{border-left:3px solid var(--brand);background:#fff;border-radius:0 8px 8px 0;padding:6px 12px;margin:8px 0;font-size:14px;color:var(--ink)}
   #report-noeob{padding:20px 22px;margin:14px 0}
+  /* "Was this right?" under a report with findings. Teal and paper only — the
+     highlighter is for found money, and nothing here is money. */
+  #outcome-card{padding:20px 22px}
+  #outcome-card .outcome-title{font-size:16px;font-weight:700;display:block}
+  #outcome-card .ask-sub{font-size:14px;color:var(--ink-soft);margin:3px 0 12px}
+  #outcome-card .outcome-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  #outcome-card .outcome-row .btn,#outcome-card .outcome-row a{min-height:44px;display:inline-flex;align-items:center}
+  #outcome-card .outcome-row a{font-weight:700;font-size:14px}
+  #outcome-card .outcome-status{font-size:13px;color:var(--ink-soft);margin:8px 0 0}
+  #outcome-card .ask-email{font-family:ui-monospace,Menlo,monospace;color:var(--ink)}
   #fb-text{width:100%;height:96px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;font-family:inherit;resize:vertical}
   .fb-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
   #tracker-form select,#tracker-form input{border:1px solid var(--line);border-radius:10px;padding:9px;background:#fff;font-size:14px;width:100%}
@@ -809,6 +819,30 @@
         <button id="gen-email" class="btn">Generate dispute email</button>
         <button id="print-report" class="btn ghost">Print / save PDF</button>
         <button id="new-audit" class="btn ghost">New audit</button>
+      </div>
+    </div>
+
+    <!-- Asked only of a real audit with findings (web/js/outcome.js). Each tap is
+         an "outcome" feedback note; its alert email is the follow-up list. -->
+    <div class="card no-print" id="outcome-card" hidden>
+      <div class="outcome-ask">
+        <b class="outcome-title">Was this right?</b>
+        <p class="ask-sub">Tell us if these findings matched what you found.</p>
+        <div class="outcome-row">
+          <button type="button" class="btn ghost sm" data-answer="yes">Yes</button>
+          <button type="button" class="btn ghost sm" data-answer="not_sure">Not sure</button>
+          <button type="button" class="btn ghost sm" data-answer="no">No</button>
+        </div>
+        <p class="outcome-status" aria-live="polite"></p>
+      </div>
+      <div class="outcome-thanks" hidden>
+        <b class="outcome-title">✓ Thanks — that helps.</b>
+        <p class="ask-sub outcome-checkback-ask">Can we check back in a few weeks to see if your bill got fixed? We'll email <span class="ask-email"></span> once, about this bill.</p>
+        <div class="outcome-row">
+          <button type="button" class="btn sm" id="outcome-checkback">Yes, check back</button>
+          <a href="#" id="outcome-nothanks">No thanks</a>
+        </div>
+        <p class="outcome-status" aria-live="polite"></p>
       </div>
     </div>
 

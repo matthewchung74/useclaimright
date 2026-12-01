@@ -24,6 +24,7 @@ import { crossBillDuplicates, runningTotals, groupAuditsByProvider, splitJustAud
 import { documentsRelated, wrongPatient } from "./eobmatch.js";
 import { personKey } from "./person.js";
 import { planBackLabel, planReturnSection, uploadPlanStatus, noPlanFooter } from "./planentry.js";
+import { outcomeMessage, CHECKBACK_MESSAGE, ANSWERED_KEY, answeredIds, withAnswered, shouldAskOutcome } from "./outcome.js";
 
 const $ = (id) => document.getElementById(id);
 let currentSection = "signin";
@@ -1235,11 +1236,11 @@ let lastAuditId = null;
 
 // `screen` reads section:origin for every sender, so a value in the alert email
 // says both which screen it came from and which control was used.
-async function sendFeedback({ message, category, screen }) {
+async function sendFeedback({ message, category, screen, auditId }) {
   try {
     await submitFeedbackFn({
       message, category, screen,
-      auditId: currentSection === "report" ? lastAuditId : null,
+      auditId: auditId ?? (currentSection === "report" ? lastAuditId : null),
     });
     return null;
   } catch (e) {
@@ -1275,6 +1276,76 @@ $("fb-send").onclick = async () => {
   $("fb-text").value = "";
   setTimeout(() => { $("fb-card").hidden = true; $("fb-status").textContent = ""; $("fb-send").disabled = false; }, 1200);
 };
+
+// ---------- "Was this right?" ----------
+// Asked under a real audit with findings; each tap is an "outcome" feedback note
+// tied to that audit. Rules in outcome.js; why in
+// docs/superpowers/specs/2026-12-01-check-back-design.md.
+
+function readAnswered() {
+  try { return localStorage.getItem(ANSWERED_KEY); } catch { return null; }
+}
+
+// Every report render comes through here, so a "Thanks" left over from the last
+// report is never shown on the next one.
+function resetOutcomeCard(findingsCount) {
+  const card = $("outcome-card");
+  card.dataset.auditId = lastAuditId ?? "";
+  card.querySelector(".outcome-ask").hidden = false;
+  card.querySelector(".outcome-thanks").hidden = true;
+  card.querySelector(".outcome-checkback-ask").hidden = false;
+  for (const el of card.querySelectorAll(".outcome-status")) el.textContent = "";
+  for (const b of card.querySelectorAll("button")) { b.disabled = false; b.hidden = false; }
+  $("outcome-nothanks").hidden = false;
+  card.hidden = !shouldAskOutcome({ findingsCount, auditId: lastAuditId, sample: sampleMode(),
+    answered: answeredIds(readAnswered()) });
+}
+
+{
+  const card = $("outcome-card");
+  const ask = card.querySelector(".outcome-ask");
+  const thanks = card.querySelector(".outcome-thanks");
+  const answers = [...ask.querySelectorAll("button[data-answer]")];
+  for (const btn of answers) {
+    btn.onclick = async () => {
+      const answer = btn.dataset.answer;
+      const auditId = card.dataset.auditId;
+      for (const b of answers) b.disabled = true;
+      ask.querySelector(".outcome-status").textContent = "Sending…";
+      const error = await sendFeedback({ message: outcomeMessage(answer), category: "outcome", screen: "report:outcome", auditId });
+      if (error) {
+        ask.querySelector(".outcome-status").textContent = error;
+        for (const b of answers) b.disabled = false;
+        return;
+      }
+      try { localStorage.setItem(ANSWERED_KEY, withAnswered(readAnswered(), auditId)); } catch {}
+      track("outcome_answered", { answer });
+      ask.hidden = true;
+      thanks.hidden = false;
+    };
+  }
+  const yes = $("outcome-checkback");
+  yes.onclick = async () => {
+    yes.disabled = true;
+    thanks.querySelector(".outcome-status").textContent = "Sending…";
+    const error = await sendFeedback({ message: CHECKBACK_MESSAGE, category: "outcome", screen: "report:checkback",
+      auditId: card.dataset.auditId });
+    if (error) {
+      thanks.querySelector(".outcome-status").textContent = error;
+      yes.disabled = false;
+      return;
+    }
+    track("checkback_ok");
+    thanks.querySelector(".outcome-checkback-ask").hidden = true;
+    yes.hidden = true;
+    $("outcome-nothanks").hidden = true;
+    thanks.querySelector(".outcome-status").textContent = "We'll check back with you.";
+  };
+  $("outcome-nothanks").onclick = (e) => {
+    e.preventDefault();
+    card.hidden = true;
+  };
+}
 
 // ---------- Inline "ask us" box ----------
 // The same callable as the bubble, sent as a question and tagged with the step
@@ -1337,6 +1408,7 @@ function renderReport(data, { ocrLow, model, planApplied, planReason, pairUnrela
   $("sample-cta").hidden = true;
   $("gen-email").hidden = false;
   $("new-audit").hidden = false;
+  resetOutcomeCard(findings.length);
 
   $("report-caveat").hidden = !ocrLow;
   $("report-thin-warning").hidden = !billUnidentified;

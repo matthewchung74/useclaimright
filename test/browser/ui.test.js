@@ -975,6 +975,8 @@ test("sample: /app?sample=1 renders a real report with no sign-in and no model c
         // Nothing may act on a report with no document behind it.
         genEmailHidden: !vis("gen-email"),
         newAuditHidden: !vis("new-audit"),
+        outcomeCard: !!document.getElementById("outcome-card"),
+        outcomeHidden: !vis("outcome-card"),
       };
     });
     assert.equal(state.section, "report", "the sample must land on the report, not the sign-in card");
@@ -991,6 +993,117 @@ test("sample: /app?sample=1 renders a real report with no sign-in and no model c
     assert.equal(state.groups.length, 4, `expected 4 finding groups, got: ${state.groups.join(", ")}`);
     assert.ok(state.evidence >= 1, "at least one finding must carry an openable Evidence block — it is the proof");
     assert.deepEqual(calls, [], `the sample must cost nothing, but called: ${calls.join(", ")}`);
+    // Findings, but no audit behind them: "Was this right?" would be a note
+    // about a made-up bill, from someone who may not be signed in.
+    assert.ok(state.outcomeCard && state.outcomeHidden, "the sample must not ask whether its findings were right");
+  } finally {
+    await p.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The "Was this right?" card (docs/superpowers/specs/2026-12-01-check-back-design.md).
+// Driven on the sample page, because that is a page where app.js has provably
+// booted and bound its handlers; the card is then revealed as it would be for a
+// real audit "a1". submitFeedback is intercepted, so what each tap sends is
+// asserted exactly and nothing reaches a server.
+// ---------------------------------------------------------------------------
+async function outcomePage({ fail = false } = {}) {
+  const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const sent = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await p.route("**/submitFeedback", async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    sent.push(JSON.parse(req.postData()).data);
+    return fail
+      ? route.fulfill({ status: 500, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ error: { status: "INTERNAL", message: "INTERNAL" } }) })
+      : route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ result: { ok: true } }) });
+  });
+  await p.goto(`${origin}/app?sample=1`, { waitUntil: "networkidle" });
+  await p.waitForSelector("#report-findings .finding");
+  await p.evaluate(() => {
+    localStorage.removeItem("ucr-outcome-answered");
+    const card = document.getElementById("outcome-card");
+    card.dataset.auditId = "a1";
+    card.hidden = false;
+  });
+  return { p, sent };
+}
+
+const cardState = (p) => p.evaluate(() => {
+  const card = document.getElementById("outcome-card");
+  const vis = (sel) => { const e = card.querySelector(sel); return !!e && !e.hidden; };
+  return {
+    hidden: card.hidden,
+    noPrint: card.classList.contains("no-print"),
+    ask: vis(".outcome-ask"),
+    thanks: vis(".outcome-thanks"),
+    buttonsEnabled: [...card.querySelectorAll(".outcome-ask button")].every((b) => !b.disabled),
+    status: card.querySelector(".outcome-ask .outcome-status")?.textContent.trim() ?? "",
+    answered: JSON.parse(localStorage.getItem("ucr-outcome-answered") || "[]"),
+    text: card.textContent.replace(/\s+/g, " "),
+  };
+});
+
+test("outcome: Yes sends an outcome note for this audit, then offers the check-back", async () => {
+  const { p, sent } = await outcomePage();
+  try {
+    await p.click('#outcome-card button[data-answer="yes"]');
+    await p.waitForFunction(() => !document.querySelector("#outcome-card .outcome-thanks").hidden);
+    const s = await cardState(p);
+    assert.deepEqual(sent, [{ message: "Was this right? yes", category: "outcome", screen: "report:outcome", auditId: "a1" }]);
+    assert.ok(s.thanks && !s.ask, "after an answer the card asks to check back");
+    assert.match(s.text, /check back in a few weeks/);
+    assert.deepEqual(s.answered, ["a1"], "the audit is remembered as answered");
+    assert.ok(s.noPrint, "the card is not part of a printed report");
+  } finally {
+    await p.close();
+  }
+});
+
+test("outcome: Yes, check back sends the second note; No thanks sends nothing", async () => {
+  let { p, sent } = await outcomePage();
+  try {
+    await p.click('#outcome-card button[data-answer="yes"]');
+    await p.waitForFunction(() => !document.querySelector("#outcome-card .outcome-thanks").hidden);
+    await p.click("#outcome-checkback");
+    await p.waitForFunction(() => /We'll check back with you/.test(document.getElementById("outcome-card").textContent));
+    assert.deepEqual(sent[1], { message: "OK to check back: yes", category: "outcome", screen: "report:checkback", auditId: "a1" });
+    assert.equal(sent.length, 2);
+  } finally {
+    await p.close();
+  }
+  ({ p, sent } = await outcomePage());
+  try {
+    await p.click('#outcome-card button[data-answer="not_sure"]');
+    await p.waitForFunction(() => !document.querySelector("#outcome-card .outcome-thanks").hidden);
+    await p.click("#outcome-nothanks");
+    await p.waitForTimeout(300);
+    const s = await cardState(p);
+    assert.equal(sent.length, 1, `No thanks must send nothing, sent: ${JSON.stringify(sent)}`);
+    assert.equal(sent[0].message, "Was this right? not sure");
+    assert.ok(s.hidden, "No thanks closes the card");
+  } finally {
+    await p.close();
+  }
+});
+
+test("outcome: a failed send keeps the buttons and says why", async () => {
+  const { p, sent } = await outcomePage({ fail: true });
+  try {
+    await p.click('#outcome-card button[data-answer="no"]');
+    // Past "Sending…": the send has to have come back before anything is judged.
+    await p.waitForFunction(() => {
+      const t = document.querySelector("#outcome-card .outcome-ask .outcome-status")?.textContent.trim();
+      return t && t !== "Sending…";
+    });
+    const s = await cardState(p);
+    assert.equal(sent.length, 1);
+    assert.ok(s.ask && !s.thanks, "a failed send must not advance to the check-back step");
+    assert.ok(s.buttonsEnabled, "the buttons come back so the answer can be sent again");
+    assert.ok(s.status, "the card says the send failed");
+    assert.deepEqual(s.answered, [], "a failed send is not an answer");
   } finally {
     await p.close();
   }
