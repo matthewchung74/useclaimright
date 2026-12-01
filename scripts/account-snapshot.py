@@ -21,9 +21,9 @@ creates-or-updates. ALWAYS prove the restore path before you erase anything:
 
 A restore script you have not exercised is not a backup.
 
-Not covered: `ucr-skip-onboarding` in localStorage. It is browser-local, and E7
-clears it deliberately — re-set it by hand afterwards, or accept the onboarding
-screen on the next load.
+Not covered: browser-local state (localStorage), which no Firestore snapshot
+can hold. Since the first-run plan gate went on 2026-11-29 nothing the plans
+depend on lives there.
 """
 import json, os, subprocess, sys, urllib.request, urllib.error
 

@@ -621,6 +621,335 @@ test("plan flow: Start over keeps the staged bill and clears the plan banner", a
 });
 
 // ---------------------------------------------------------------------------
+// E1b, X1, REV1 and TAP1 used to be run by hand on production, signed in, with
+// screenshots. None of them needs an account or a model: they are the upload
+// form, the confirm dialog, the review screen and two click targets, all of
+// which app.js drives locally. Moved here 2026-11-30 so they run on every
+// `npm test` instead of once a pass at the cost of an agent session.
+// ---------------------------------------------------------------------------
+
+// The real app, booted, with the signed-in layout forced on. Nothing here
+// reaches Firebase: staging, the review screen and confirmAction are local.
+const openApp = async () => {
+  const p = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  await p.goto(`${origin}/app`, { waitUntil: "networkidle" });
+  return p;
+};
+const visibleSection = (p) => p.evaluate(() =>
+  [...document.querySelectorAll("main > section")].filter((s) => !s.hidden).map((s) => s.id)[0]);
+const startAuditForm = (p) => p.evaluate(() => {
+  document.body.className = "authed";
+  document.getElementById("go-audit").click();
+});
+
+test("E1b: the audit form opens at step 1, reveals step 2 on a bill, and counts a batch", async () => {
+  const p = await openApp();
+  try {
+    await startAuditForm(p);
+    assert.equal(await visibleSection(p), "upload");
+    const fresh = await p.evaluate(() => {
+      const up = document.getElementById("upload");
+      const shown = (el) => el.checkVisibility();
+      return {
+        hints: [...up.querySelectorAll("#dz-bill .hint, #dz-eob .hint")].map((h) => h.textContent),
+        steps: [...up.querySelectorAll(".step-n")].filter(shown).map((s) => s.textContent.trim()),
+        open: document.getElementById("step-eob").classList.contains("open"),
+        hint: shown(document.getElementById("step2-hint")) ? document.getElementById("step2-hint").textContent.trim() : null,
+        dashHeadings: [...up.querySelectorAll("h1,h2,h3")].map((h) => h.textContent.trim())
+          .filter((t) => /^(Bills & coverage|Your bills|Your coverage)$/.test(t)),
+        explainInStep2: [...document.querySelectorAll("#step-eob details.explain summary")].some((x) => x.textContent.includes("What's an EOB")),
+      };
+    });
+    assert.equal(fresh.hints.length, 2);
+    for (const h of fresh.hints) assert.match(h, /Drop one or more files, or click to choose/);
+    assert.deepEqual(fresh.steps, ["1", "2", "3"], "all three step headings are visible on arrival");
+    assert.equal(fresh.open, false, "step 2's inputs start collapsed");
+    assert.equal(fresh.hint, "Add your bill above and this opens up.");
+    assert.deepEqual(fresh.dashHeadings, [], "the dashboard must not be duplicated inside the form");
+    assert.ok(fresh.explainInStep2, "the EOB explainer sits with step 2, the insurance-letter step");
+
+    // The reveal is a real transition on grid-template-rows, not a jump.
+    const anim = await p.evaluate(() => {
+      const el = document.getElementById("step-eob");
+      el.classList.add("open"); void el.offsetHeight;
+      const running = el.getAnimations().map((a) => a.transitionProperty);
+      el.classList.remove("open"); void el.offsetHeight;
+      el.getAnimations().forEach((a) => a.finish());
+      return running;
+    });
+    assert.ok(anim.includes("grid-template-rows"), `step 2 should ease open, transitions: ${anim.join(", ")}`);
+
+    await p.setInputFiles("#bill-file", join(ROOT, "test-fixtures", "series", "t2-bill.pdf"));
+    const staged = await p.evaluate(() => ({
+      open: document.getElementById("step-eob").classList.contains("open"),
+      hintHidden: document.getElementById("step2-hint").hidden,
+    }));
+    assert.ok(staged.open && staged.hintHidden, "staging a bill opens step 2 and retires the hint");
+
+    await p.setInputFiles("#bill-file", join(ROOT, "test-fixtures", "series", "t3-bill.pdf"));
+    const two = await p.evaluate(() => ({
+      rows: document.querySelectorAll("#bill-list .batch-row").length,
+      button: document.getElementById("run-audit").textContent,
+      summary: document.getElementById("audit-summary").textContent.replace(/\s+/g, " ").trim(),
+    }));
+    assert.equal(two.rows, 2, "bills accumulate; the second does not replace the first");
+    assert.equal(two.button, "Start 2 audits →");
+    assert.equal(two.summary, "2 audits: 0 bill+EOB pairs, 2 with no EOB.");
+
+    await p.evaluate(() => { for (const b of document.querySelectorAll("#bill-list .rm")) b.click(); });
+    const cleared = await p.evaluate(() => ({
+      rows: document.querySelectorAll("#bill-list .batch-row").length,
+      button: document.getElementById("run-audit").textContent,
+      open: document.getElementById("step-eob").classList.contains("open"),
+    }));
+    assert.equal(cleared.rows, 0);
+    assert.equal(cleared.button, "Prepare audit →");
+    assert.ok(cleared.open, "removing the bill leaves step 2 open — collapsing mid-edit yanks content away");
+
+    await p.evaluate(() => document.getElementById("go-audit").click());
+    assert.equal(await p.evaluate(() => document.getElementById("step-eob").classList.contains("open")), false,
+      "a fresh form collapses step 2 again");
+  } finally {
+    await p.close();
+  }
+});
+
+test("E1b: the disclosure keeps its load-bearing sentence outside the toggle, and the menu's erase is red", async () => {
+  const p = await openApp();
+  try {
+    const first = await p.evaluate(() => {
+      const d = document.getElementById("where-docs-go");
+      const cs = (id) => getComputedStyle(document.getElementById(id)).color;
+      return {
+        open: d.open,
+        summary: d.querySelector("summary").textContent.replace(/\s+/g, " "),
+        detail: d.querySelector("summary + div").textContent.replace(/\s+/g, " "),
+        signout: cs("signout"),
+        reset: cs("reset-account"),
+        bad: getComputedStyle(document.documentElement).getPropertyValue("--bad").trim(),
+        resetText: document.getElementById("reset-account").textContent.trim(),
+      };
+    });
+    assert.ok(first.open, "open on a first visit");
+    assert.match(first.summary, /including your name and everything else printed on them/,
+      "the fact that matters must never move behind the toggle");
+    assert.match(first.detail, /not used to train/);
+    assert.match(first.detail, /"not used for training" is not the same as "not stored"/);
+    assert.match(first.detail, /Full privacy policy/);
+    assert.equal(first.resetText, "Reset account — erase all my data");
+    assert.notEqual(first.reset, first.signout, "the destructive item must not look like Sign out");
+    assert.equal(first.reset, "rgb(178, 59, 59)", `reset reads in --bad (${first.bad})`);
+
+    await p.reload({ waitUntil: "networkidle" });
+    assert.equal(await p.evaluate(() => document.getElementById("where-docs-go").open), false,
+      "collapsed on return — a paragraph nobody re-reads is a worse disclosure than a sentence they do");
+  } finally {
+    await p.close();
+  }
+});
+
+test("X1: the confirm dialog asks the question, names the verb, and every dismissal declines", async () => {
+  // The dialog machinery, driven through the one path that needs no data:
+  // "Reset account". Declining must return before anything touches Firestore.
+  const p = await openApp();
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await p.evaluate(() => { document.body.className = "authed"; });
+    const open = () => p.evaluate(() => document.getElementById("reset-account").click());
+    const state = () => p.evaluate(() => {
+      const d = document.getElementById("confirm-dialog");
+      const ok = document.getElementById("cd-ok");
+      return { open: d.open, title: document.getElementById("cd-title").textContent,
+        verb: ok.textContent, danger: ok.classList.contains("danger"),
+        bg: getComputedStyle(ok).backgroundColor,
+        body: document.getElementById("cd-body").textContent };
+    });
+
+    await open();
+    const s = await state();
+    assert.ok(s.open, "a branded <dialog>, not an OS confirm");
+    assert.equal(s.title, "Erase everything?");
+    assert.equal(s.verb, "Erase everything", "the button carries the verb, never OK");
+    assert.ok(s.danger);
+    assert.equal(s.bg, "rgb(178, 59, 59)", "destructive confirms are red");
+    assert.match(s.body, /usage counters stay/, "the body says what survives");
+
+    for (const [how, dismiss] of [
+      ["Cancel", () => p.click("#cd-cancel")],
+      ["Esc", () => p.keyboard.press("Escape")],   // a real key press; a synthetic KeyboardEvent does not close a dialog
+      ["backdrop", () => p.mouse.click(4, 4)],
+    ]) {
+      // The <dialog>'s close event is queued, not synchronous: reopening before
+      // it lands lets the stale event close the new dialog, and every later
+      // dismissal would then "pass" against a dialog that was never open.
+      if (!(await state()).open) {
+        await p.waitForTimeout(150);
+        await open();
+      }
+      assert.ok((await state()).open, `the dialog must be open before testing ${how}`);
+      await dismiss();
+      assert.equal((await state()).open, false, `${how} closes the dialog`);
+    }
+    assert.deepEqual(errors, [], "a declined erase must not reach Firestore (it would throw signed out)");
+  } finally {
+    await p.close();
+  }
+});
+
+test("X1: every confirm in app.js asks a question with a verb, and only the older-plan one is not red", async () => {
+  const src = await readFile(join(WEB, "js", "app.js"), "utf8");
+  const calls = [...src.matchAll(/confirmAction\(\{([\s\S]*?)\}\)/g)].map((m) => m[1])
+    .filter((c) => /title:/.test(c));   // the calls, not the definition
+  assert.equal(calls.length, 6, "six actions confirm: audit, saved EOB, plan, tracker, older plan, erase");
+  for (const c of calls) {
+    const title = c.match(/title:\s*"([^"]+)"/)?.[1];
+    const verb = c.match(/confirmLabel:\s*"([^"]+)"/)?.[1];
+    assert.ok(title?.endsWith("?"), `title must ask the question: ${title}`);
+    assert.ok(verb && !/^(OK|Confirm)$/i.test(verb), `"${title}" needs a verb, got ${verb}`);
+    const danger = /danger:\s*true/.test(c);
+    assert.equal(danger, !/older one/.test(title),
+      `"${title}": destructive confirms are red, replacing with an older plan destroys nothing`);
+  }
+});
+
+test("REV1: the review screen shows one page large, pills only for several, and text when there are no pages", async () => {
+  const p = await openApp();
+  try {
+    await startAuditForm(p);
+    const review = () => p.evaluate(() => ({
+      h1: document.querySelector("#review h1").textContent,
+      pills: document.getElementById("page-pills").hidden ? 0 : document.querySelectorAll("#page-pills button").length,
+      active: document.querySelector("#page-pills button.active")?.textContent ?? null,
+      img: document.querySelector("#page-view img")?.alt ?? null,
+      pageViewHidden: document.getElementById("page-view").hidden,
+      textView: document.getElementById("text-view").hidden ? null : document.getElementById("text-view").textContent,
+      tabsHidden: document.querySelector("#review .tabs").hidden,
+    }));
+    const toReview = () => p.waitForFunction(() => !document.getElementById("review").hidden, null, { timeout: 30000 });
+
+    // One page: no pills, no tab strip — a control that can do nothing.
+    await p.setInputFiles("#bill-file", join(ROOT, "test-fixtures", "series", "t2-bill.pdf"));
+    await p.evaluate(() => { document.getElementById("no-eob").checked = true; document.getElementById("run-audit").click(); });
+    await toReview();
+    const one = await review();
+    assert.equal(one.h1, "This is what we send");
+    assert.equal(one.pills, 0);
+    assert.equal(one.img, "Page 1 of 1");
+    assert.ok(one.tabsHidden, "one document means no tab strip at all");
+
+    // Text upload: nothing to render, so the text itself is shown.
+    await p.evaluate(() => document.getElementById("back-to-upload").click());
+    await startAuditForm(p);
+    await p.setInputFiles("#bill-file", join(ROOT, "test-fixtures", "dup-perdiem-bill.txt"));
+    await p.evaluate(() => { document.getElementById("no-eob").checked = true; document.getElementById("run-audit").click(); });
+    await toReview();
+    const text = await review();
+    assert.equal(text.pills, 0);
+    assert.ok(text.pageViewHidden, "no page view for a text upload");
+    assert.ok(text.textView && text.textView.length > 50, "the text itself is what is shown and sent");
+
+    // Five pages: five numbered pills, page 1 active; a pill moves the page.
+    await p.evaluate(() => document.getElementById("back-to-upload").click());
+    await startAuditForm(p);
+    await p.evaluate(() => document.getElementById("plan-status-link").click());
+    await p.setInputFiles("#sbc-file", join(ROOT, "test-fixtures", "real-sbc", "cms-2025.pdf"));
+    await toReview();
+    const five = await review();
+    assert.equal(five.pills, 5);
+    assert.equal(five.active, "1");
+    await p.evaluate(() => [...document.querySelectorAll("#page-pills button")][2].click());
+    const third = await review();
+    assert.equal(third.active, "3");
+    assert.equal(third.img, "Page 3 of 5");
+  } finally {
+    await p.close();
+  }
+});
+
+test("TAP1: the audit card is one target for pointer and keyboard", async () => {
+  const p = await openApp();
+  try {
+    const home = () => p.evaluate(() => {
+      document.body.className = "authed";
+      document.querySelectorAll("main > section").forEach((s) => { s.hidden = s.id !== "bills"; });
+      window.scrollTo(0, 0);
+    });
+    const card = await p.evaluate(() => {
+      const c = document.getElementById("cta-card");
+      return { role: c.getAttribute("role"), tabindex: c.tabIndex, cursor: getComputedStyle(c).cursor };
+    });
+    assert.equal(card.role, "button");
+    assert.equal(card.tabindex, 0, "focusable");
+    assert.equal(card.cursor, "pointer");
+
+    await home();
+    // The padding, not the button: a point inside the card and outside #go-audit.
+    const pt = await p.evaluate(() => {
+      const c = document.getElementById("cta-card").getBoundingClientRect();
+      const b = document.getElementById("go-audit").getBoundingClientRect();
+      const x = c.left + 8, y = c.top + 8;
+      return { x, y, onButton: x >= b.left && x <= b.right && y >= b.top && y <= b.bottom };
+    });
+    assert.equal(pt.onButton, false);
+    await p.mouse.click(pt.x, pt.y);
+    assert.equal(await visibleSection(p), "upload", "anywhere on the card opens the form");
+
+    for (const key of ["Enter", "Space"]) {
+      await home();
+      await p.focus("#cta-card");
+      await p.keyboard.press(key);
+      assert.equal(await visibleSection(p), "upload", `${key} on the focused card opens the form`);
+    }
+  } finally {
+    await p.close();
+  }
+});
+
+test("TAP1: a bill row opens its audit anywhere, and ✕ deletes without opening it", async () => {
+  // The row markup and its handlers, executed verbatim out of renderDashboard
+  // rather than retyped — a copy here would keep passing after the real one
+  // changed. openAudit and deleteAudit are recorded instead of run.
+  const src = await readFile(join(WEB, "js", "app.js"), "utf8");
+  const start = src.indexOf("const { groups, clean } = groupAuditsByProvider(allAudits);");
+  const endMark = "deleteAudit(el.dataset.del); };\n  }";
+  const end = src.indexOf(endMark, start);
+  assert.ok(start >= 0 && end > start, "renderDashboard moved — this test can no longer find the bill rows");
+  const block = src.slice(start, end + endMark.length);
+  const fmtAt = src.indexOf("const fmt = (n) =>");
+  const fmtSrc = src.slice(fmtAt, src.indexOf("\n", fmtAt));
+
+  await showSection("bills");
+  const r = await page.evaluate(async ([block, fmtSrc]) => {
+    const { groupAuditsByProvider } = await import("/js/crossbill.js");
+    const fmt = new Function(`${fmtSrc} return fmt;`)();
+    window.__calls = [];
+    const run = new Function("$", "groupAuditsByProvider", "allAudits", "totals", "fmt", "escapeHtml",
+      "shortDate", "whoCell", "openAudit", "deleteAudit", block);
+    run((id) => document.getElementById(id), groupAuditsByProvider,
+      [{ id: "a1", provider: "Testville Clinic", findingTypes: ["duplicate_charge"], atStake: 85,
+        summary: "Duplicate charge", serviceDates: ["2026-03-10"] }],
+      { atStake: 85 }, fmt, (s) => String(s), (d) => d, () => "",
+      (id) => window.__calls.push(["open", id]), (id) => window.__calls.push(["delete", id]));
+    const row = document.querySelector("#bill-groups .bill-row");
+    row.scrollIntoView({ block: "center" });
+    const rr = row.getBoundingClientRect();
+    const rm = row.querySelector(".rm").getBoundingClientRect();
+    return { row: { x: rr.left, y: rr.top, h: rr.height },
+      rm: { x: rm.left + rm.width / 2, y: rm.top + rm.height / 2, w: rm.width, h: rm.height } };
+  }, [block, fmtSrc]);
+
+  assert.ok(r.row.h >= 44, `the row is the target, got ${r.row.h}px tall`);
+  assert.ok(r.rm.w >= 30 && r.rm.h >= 30, `✕ needs room around it, got ${r.rm.w}×${r.rm.h}`);
+
+  // The row's left edge, outside the text line; then the ✕.
+  await page.mouse.click(r.row.x + 4, r.row.y + r.row.h / 2);
+  await page.mouse.click(r.rm.x, r.rm.y);
+  assert.deepEqual(await page.evaluate(() => window.__calls), [["open", "a1"], ["delete", "a1"]],
+    "the row opens its audit; the ✕ deletes and must NOT also open the audit underneath");
+});
+
+// ---------------------------------------------------------------------------
 // The no-upload sample. It is the first thing a visitor sees work, so it has to
 // render — and it has to stay free. Both are asserted here because both are the
 // kind of thing that breaks silently: a fixture drifts from the schema and the
